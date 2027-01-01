@@ -183,6 +183,7 @@ button:focus-visible,nav label:focus-within,input:focus-visible,select:focus-vis
     <div class="ajustes">
       <label>Lado do marcador (cm) <input id="iLado" type="number" inputmode="decimal" min="0.5" max="100" step="0.1" value="4.5" style="width:6em"></label>
       <label>Só à volta do marcador <input id="cSoPerto" type="checkbox" checked></label>
+      <label>Usar o giroscópio para a inclinação <input id="cGravidade" type="checkbox" checked></label>
     </div>
     <h4>IA</h4>
     <div class="ajustes">
@@ -1551,6 +1552,31 @@ function poseDePlano(mundo, img, f, cx, cy) {
   const rms = Math.sqrt(e0 / mundo.length) * f;     // em píxeis
   return { R, t, rms, H };
 }
+// O giroscópio sabe onde é "para cima" (gravidade). Com o marcador deitado numa mesa, isso fixa a inclinação da câmara,
+// que é o que um marcador pequeno visto de cima mede pior. Fica a rotação à volta da vertical e a posição do marcador.
+function corrigeGravidade(pose, upCam, mundo, img, f, cx, cy) {
+  const g = [upCam[0], -upCam[1], -upCam[2]], m = [-pose.R[2], -pose.R[5], -pose.R[8]];
+  const c = Math.max(-1, Math.min(1, m[0] * g[0] + m[1] * g[1] + m[2] * g[2])), ang = Math.acos(c) * 180 / Math.PI;
+  const ax = [m[1] * g[2] - m[2] * g[1], m[2] * g[0] - m[0] * g[2], m[0] * g[1] - m[1] * g[0]], s = Math.hypot(...ax);
+  let R = pose.R;
+  if (s > 1e-9) { const th = Math.atan2(s, c); R = mulM3(rodrigues(ax.map(v => v / s * th)), pose.R); }
+  // só a rotação à volta da vertical (do marcador) e a posição ficam livres
+  const nrm = img.map(p => [(p[0] - cx) / f, (p[1] - cy) / f]), alvo = []; for (const p of nrm) alvo.push(p[0], p[1]);
+  const proj = (R, t) => { const o = []; for (const [X, Y] of mundo) { const x = R[0] * X + R[1] * Y + t[0], y = R[3] * X + R[4] * Y + t[1], z = R[6] * X + R[7] * Y + t[2]; o.push(x / z, y / z); } return o; };
+  const erro = (R, t) => { const p = proj(R, t); let e = 0; for (let i = 0; i < p.length; i++) e += (p[i] - alvo[i]) ** 2; return e; };
+  const rodaV = th => mulM3(R, rodrigues([0, 0, th]));          // rotação à volta do eixo z do marcador (a vertical)
+  let t = pose.t.slice(), th = 0, e0 = erro(R, t);
+  for (let it = 0; it < 12; it++) {
+    const Rb = rodaV(th), base = proj(Rb, t), res = base.map((v, i) => alvo[i] - v), J = [], eps = 1e-6;
+    for (let k = 0; k < 4; k++) { const t2 = t.slice(); let th2 = th; if (k < 3) t2[k] += eps; else th2 += eps; const p2 = proj(rodaV(th2), t2); J.push(p2.map((x, i) => (x - base[i]) / eps)); }
+    const N = Array.from({ length: 4 }, () => new Array(5).fill(0));
+    for (let i = 0; i < 4; i++) { for (let j = 0; j < 4; j++) { let q = 0; for (let r = 0; r < res.length; r++) q += J[i][r] * J[j][r]; N[i][j] = q + (i === j ? 1e-12 : 0); } let q = 0; for (let r = 0; r < res.length; r++) q += J[i][r] * res[r]; N[i][4] = q; }
+    for (let cc = 0; cc < 4; cc++) { let p = cc; for (let r = cc + 1; r < 4; r++) if (Math.abs(N[r][cc]) > Math.abs(N[p][cc])) p = r; [N[cc], N[p]] = [N[p], N[cc]]; if (Math.abs(N[cc][cc]) < 1e-18) return { ang, pose: null }; for (let r = 0; r < 4; r++) if (r !== cc) { const q = N[r][cc] / N[cc][cc]; for (let j = cc; j < 5; j++) N[r][j] -= q * N[cc][j]; } }
+    const dlt = N.map((r, i) => r[4] / r[i]), t2 = [t[0] + dlt[0], t[1] + dlt[1], t[2] + dlt[2]], th2 = th + dlt[3], e2 = erro(rodaV(th2), t2);
+    if (e2 < e0) { const fim = e0 - e2 < 1e-14; t = t2; th = th2; e0 = e2; if (fim) break; } else break;
+  }
+  return { ang, pose: { R: rodaV(th), t, rms: Math.sqrt(e0 / mundo.length) * f } };
+}
 // Pontos conhecidos de cada marcador: a folha A4 (cantos dos quatro quadrados) ou um QR code com lado dado
 function cantosFolha(id, ladoM) {       // metros, origem no centro da folha
   const e = ladoM / (MARCOS.lado / 1000), [x0, y0] = MARCOS.pos[id], L = MARCOS.lado, cx = MARCOS.folha[0] / 2, cy = MARCOS.folha[1] / 2;
@@ -1567,7 +1593,7 @@ function matrizCamara(R, t) {
 }
 
 // ---------- Scan com a câmara normal: marcador, giroscópio e captura automática ----------
-const VERSAO = '10';
+const VERSAO = '11';
 const VERSAO_DATA = '1 jan 2027';
 const MAXCAM = 40;
 const diag = { versao: VERSAO, inicio: new Date().toISOString(), ua: navigator.userAgent, ecra: [screen.width, screen.height, devicePixelRatio], ar: null, arErro: null, eventos: [] };
@@ -1588,7 +1614,8 @@ const cs = { ativo: false, pausa: false, mundo: '', lado: 0.045, f: 0, focais: [
 function ladoMarco() { const v = parseFloat(String(guarda.le('ladoMarco') || '').replace(',', '.')); return v > 0.5 && v < 100 ? v / 100 : 0.045; }
 function percentil(a, q) { const s = Float32Array.from(a).sort(); return s[Math.min(s.length - 1, Math.max(0, Math.floor(q * s.length)))]; }
 // Pontos a partir da profundidade inversa u = a·D + b (D = saída da IA), no referencial da câmara da página
-function pontosInv(D, rgba, w, h, passo, aresta, f, a, b, uMin) {
+function pontosInv(D, rgba, w, h, passo, aresta, f, a, b, uMin, fy) {
+  fy = fy || f;
   const gw = Math.ceil(w / passo), gh = Math.ceil(h / passo), grelha = new Int32Array(gw * gh).fill(-1), dados = [], pix = [];
   const u = i => a * D[i] + b;
   for (let y = 0; y < h; y += passo) for (let x = 0; x < w; x += passo) {
@@ -1596,7 +1623,7 @@ function pontosInv(D, rgba, w, h, passo, aresta, f, a, b, uMin) {
     if (!(ui > uMin)) continue;
     if (x + passo < w) { const un = u(i + passo); if (!(un > 0) || Math.abs(un - ui) > aresta * ui) continue; }
     if (y + passo < h) { const un = u(i + passo * w); if (!(un > 0) || Math.abs(un - ui) > aresta * ui) continue; }
-    const z = 1 / ui, xn = (x + 0.5 - w / 2) / f, yn = (y + 0.5 - h / 2) / f;
+    const z = 1 / ui, xn = (x + 0.5 - w / 2) / f, yn = (y + 0.5 - h / 2) / fy;
     grelha[(y / passo | 0) * gw + (x / passo | 0)] = dados.length / 6;
     dados.push(xn * z, -yn * z, -z, rgba[i * 4] / 255, rgba[i * 4 + 1] / 255, rgba[i * 4 + 2] / 255); pix.push(i);
   }
@@ -1620,13 +1647,14 @@ function ajustaAB(am, prev) {      // am = [D, u, ...]; u ≈ a·D + b, robusto
   }
   return a > 0 ? { a, b, n: idx.length } : null;
 }
-function amostrasPlano(D, w, h, f, pose, regioes, sx) {     // profundidade verdadeira dos píxeis do plano do marcador
+function amostrasPlano(D, w, h, f, pose, regioes, sx, fy, sy) {
+  fy = fy || f; sy = sy || sx;     // profundidade verdadeira dos píxeis do plano do marcador
   const out = [], n = [pose.R[2], pose.R[5], pose.R[8]], nt = n[0] * pose.t[0] + n[1] * pose.t[1] + n[2] * pose.t[2];
   const dentro = (q, x, y) => { for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0) return false; } return true; };
   for (let y = 1; y < h; y += 2) for (let x = 1; x < w; x += 2) {
-    const X = (x + 0.5) * sx, Y = (y + 0.5) * sx;
+    const X = (x + 0.5) * sx, Y = (y + 0.5) * sy;
     if (!regioes.some(q => dentro(q, X, Y))) continue;
-    const dx = (x + 0.5 - w / 2) / f, dy = (y + 0.5 - h / 2) / f, den = n[0] * dx + n[1] * dy + n[2];
+    const dx = (x + 0.5 - w / 2) / f, dy = (y + 0.5 - h / 2) / fy, den = n[0] * dx + n[1] * dy + n[2];
     if (Math.abs(den) < 1e-6) continue;
     const z = nt / den; if (z > 0.03) out.push(D[y * w + x], 1 / z);
   }
@@ -1642,12 +1670,13 @@ function amostrasMundo(p, D, T, grade, lim) {    // par (D do píxel, profundida
   }
   return out;
 }
-function amostrasProjetivas(D, w, h, f, T, mundo) {   // projeta a nuvem já feita na imagem atual: (D do píxel, profundidade inversa do mundo)
+function amostrasProjetivas(D, w, h, f, T, mundo, fy) {
+  fy = fy || f;   // projeta a nuvem já feita na imagem atual: (D do píxel, profundidade inversa do mundo)
   const Ti = inversaT(T), c = 4, gw = Math.ceil(w / c), gh = Math.ceil(h / c), zb = new Float32Array(gw * gh).fill(Infinity), out = [];
   for (let i = 0; i < mundo.length; i += 3) {
     const q = aplica(Ti, mundo[i], mundo[i + 1], mundo[i + 2]), z = -q[2];
     if (z < 0.05) continue;
-    const x = f * q[0] / z + w / 2, y = -f * q[1] / z + h / 2;
+    const x = f * q[0] / z + w / 2, y = -fy * q[1] / z + h / 2;
     if (x < 0 || y < 0 || x >= w || y >= h) continue;
     const g = (y / c | 0) * gw + (x / c | 0);
     if (z < zb[g]) zb[g] = z;
@@ -1661,16 +1690,17 @@ function amostrasProjetivas(D, w, h, f, T, mundo) {   // projeta a nuvem já fei
 }
 // A mesa (plano y = 0 do mundo do marcador) vista na imagem: para cada píxel, a profundidade inversa que teria se fosse mesa.
 // A IA é fiel até uma escala e um desvio, por isso procura-se a reta u = a·D + b em que mais píxeis batem com a mesa (RANSAC).
-function ajustaMesa(D, w, h, f, T, regioes, sx) {
+function ajustaMesa(D, w, h, f, T, regioes, sx, fy, sy) {
+  fy = fy || f; sy = sy || sx;
   const xs = [], us = [], pesa = [], R = T.R, c = T.t;
   const dentro = (q, x, y) => { for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0) return false; } return true; };
   for (let y = 1; y < h; y += 3) for (let x = 1; x < w; x += 3) {
-    const xn = (x + 0.5 - w / 2) / f, yn = -(y + 0.5 - h / 2) / f, dy = R[3] * xn + R[4] * yn - R[5];
+    const xn = (x + 0.5 - w / 2) / f, yn = -(y + 0.5 - h / 2) / fy, dy = R[3] * xn + R[4] * yn - R[5];
     if (dy > -1e-4) continue;
     const t = -c[1] / dy; if (!(t > 0.05 && t < 4)) continue;
     const hx = c[0] + t * (R[0] * xn + R[1] * yn - R[2]), hz = c[2] + t * (R[6] * xn + R[7] * yn - R[8]);
     if (Math.hypot(hx, hz) > 1.5) continue;
-    xs.push(D[y * w + x]); us.push(1 / t); pesa.push(regioes && regioes.some(q => dentro(q, (x + 0.5) * sx, (y + 0.5) * sx)) ? 3 : 1);
+    xs.push(D[y * w + x]); us.push(1 / t); pesa.push(regioes && regioes.some(q => dentro(q, (x + 0.5) * sx, (y + 0.5) * sy)) ? 3 : 1);
   }
   const n = xs.length; if (n < 40) return null;
   let melhor = null, mp = 0, semente = 12345;
@@ -1725,19 +1755,30 @@ async function passoCamScan(cv, gR) {
   }
   const f = focalAtual(W);
   let pose = null;
-  if (mundoP.length && f) { pose = poseDePlano(mundoP, imgP, f, W / 2, H / 2); if (pose && pose.rms > 3) pose = null; }
+  if (mundoP.length && f) {
+    pose = poseDePlano(mundoP, imgP, f, W / 2, H / 2);
+    if (pose && gR && $('cGravidade').checked) {
+      const gc = corrigeGravidade(pose, [gR[6], gR[7], gR[8]], mundoP, imgP, f, W / 2, H / 2);
+      regista('gravidade', { ang: +gc.ang.toFixed(1), rms0: +pose.rms.toFixed(2), rms: gc.pose ? +gc.pose.rms.toFixed(2) : null });
+      // se o giroscópio discordar quase sempre do marcador, o problema é o giroscópio (ou a mesa inclinada): deixa de o usar
+      cs.angs.push(gc.ang); if (cs.angs.length > 15) cs.angs.shift();
+      const med = cs.angs.slice().sort((x, y) => x - y)[cs.angs.length >> 1], confiaG = cs.angs.length < 4 ? gc.ang < 12 : med < 8;
+      if (confiaG && gc.pose && gc.pose.rms < Math.max(3, pose.rms * 2.5)) pose = gc.pose;
+    }
+    if (pose && pose.rms > 3) pose = null;
+  }
   if (!cs.mundo && !cs.semMarco) { poeMsg(cs.quadros > 2 ? 'Ainda não vejo o marcador. Aponta para ele, a uns 40 cm, e inclina um pouco o telemóvel.' : 'Aponta para o marcador, a uns 40 cm.'); return; }
   if (cs.mundo && !vistas.length && !pose) { poeMsg(f ? 'Aponta para o marcador para começar.' : 'A calibrar a câmara: inclina um pouco o telemóvel, com o marcador à vista.'); return; }
   // profundidade da IA (na mesma imagem)
   const d = await profundidade(cv, W, H);
   if (!cs.ativo) return;
-  const D = suaviza(d.depth, d.w, d.h, +$('rSuave').value), sx = W / d.w, fAI = (f || W * 0.8) / sx;
+  const D = suaviza(d.depth, d.w, d.h, +$('rSuave').value), sx = W / d.w, sy = H / d.h, fAI = (f || W * 0.8) / sx, fAIy = (f || W * 0.8) / sy;   // a IA recebe a imagem com outra proporção: cada eixo tem a sua escala
   const passo = Math.max(2, +$('rPasso').value), aresta = +$('rAresta').value / 100;
   let a = cs.a, b = cs.b, T = null, modoPose = '';
   if (pose) {
     T = matrizCamara(pose.R, pose.t); modoPose = 'marcador'; cs.kMarco = cs.quadros;
-    let ab = ajustaMesa(D, d.w, d.h, fAI, T, regioes, sx);
-    if (!ab) ab = ajustaAB(amostrasPlano(D, d.w, d.h, fAI, pose, regioes, sx), a ? { a, b } : null);
+    let ab = ajustaMesa(D, d.w, d.h, fAI, T, regioes, sx, fAIy, sy);
+    if (!ab) ab = ajustaAB(amostrasPlano(D, d.w, d.h, fAI, pose, regioes, sx, fAIy, sy), a ? { a, b } : null);
     if (ab) { a = ab.a; b = ab.b; } else if (!a) { poeMsg('Vejo o marcador, mas preciso de o ver melhor. Aproxima-te um pouco.'); return; }
   } else {
     if (!a) {          // sem marcador: primeira vista define a forma (como na câmara ao vivo)
@@ -1752,9 +1793,9 @@ async function passoCamScan(cv, gR) {
       const mundoA = cs.mundo ? soAcimaDaMesa(amostraMundo()) : amostraMundo();
       let Tv = T0, r = null, a2 = a, b2 = b;
       for (let volta = 0; volta < 3; volta++) {
-        const ab = (cs.mundo && ajustaMesa(D, d.w, d.h, fAI, Tv, null, sx)) || ajustaAB(amostrasProjetivas(D, d.w, d.h, fAI, Tv, mundoA), { a: a2, b: b2 });
+        const ab = (cs.mundo && ajustaMesa(D, d.w, d.h, fAI, Tv, null, sx, fAIy, sy)) || ajustaAB(amostrasProjetivas(D, d.w, d.h, fAI, Tv, mundoA, fAIy), { a: a2, b: b2 });
         if (ab) { a2 = ab.a; b2 = ab.b; }
-        const p = pontosInv(D, d.rgba, d.w, d.h, passo, aresta, fAI, a2, b2, 0.05);
+        const p = pontosInv(D, d.rgba, d.w, d.h, passo, aresta, fAI, a2, b2, 0.05, fAIy);
         r = icp(cs.mundo ? soAcimaDaMesa(amostra(p, 3000)) : amostra(p, 1500), mundoA, Tv, volta ? 10 : 20, true);
         Tv = r.T;
       }
@@ -1774,7 +1815,7 @@ async function passoCamScan(cv, gR) {
   if (cs.kT && cs.T) { const dk = cs.quadros - cs.kT; if (dk > 0 && dk < 6) { const v = T.t.map((x, i) => (x - cs.T.t[i]) / dk); cs.vel = cs.vel ? cs.vel.map((x, i) => x * 0.5 + v[i] * 0.5) : v; } else cs.vel = null; }
   cs.falhas = 0; cs.a = a; cs.b = b; cs.T = T; cs.kT = cs.quadros;
   if (gR) cs.Q = mulM3(T.R, trM3(gR));
-  const p = pontosInv(D, d.rgba, d.w, d.h, passo, aresta, fAI, a, b, 0.05);
+  const p = pontosInv(D, d.rgba, d.w, d.h, passo, aresta, fAI, a, b, 0.05, fAIy);
   // pontos no mundo; à volta do marcador, tira o fundo longe e o que está abaixo da mesa
   aplicaAosPontos(T, p);
   if (cs.mundo && $('cSoPerto').checked) filtraPontos(p, (x, y, z) => Math.hypot(x, z) < 0.5 && y > -0.03);
@@ -1868,8 +1909,8 @@ async function comecaCamScan() {
   poeFonte(v); fonte = v; await v.play().catch(() => {});
   const mc = document.createElement('canvas'); mc.id = 'marcoCv'; $('fonte').appendChild(mc);
   juntas.marco = false;
-  Object.assign(cs, { kT: 0, kMarco: 0, vel: null, ativo: true, pausa: false, mundo: '', semMarco: false, lado: ladoMarco(), focais: [], semFocal: 0, a: 0, b: 0, T: identidade(), Tadd: null, Q: null, falhas: 0, quadros: 0, setores: new Set(), msg: '', tom: '', ultVista: 0, marcoVisto: 0 });
-  regista('comeca', { lado: cs.lado, giro: giro.ok, video: [v.videoWidth, v.videoHeight] });
+  Object.assign(cs, { angs: [], kT: 0, kMarco: 0, vel: null, ativo: true, pausa: false, mundo: '', semMarco: false, lado: ladoMarco(), focais: [], semFocal: 0, a: 0, b: 0, T: identidade(), Tadd: null, Q: null, falhas: 0, quadros: 0, setores: new Set(), msg: '', tom: '', ultVista: 0, marcoVisto: 0 });
+  regista('comeca', { lado: cs.lado, giro: giro.ok, video: [v.videoWidth, v.videoHeight], ecra: [innerWidth, innerHeight, (screen.orientation && screen.orientation.angle) || window.orientation || 0] });
   modo = 'camscan'; juntas.ar = false; juntas.escala = null; verTodas = true; ativo = true; congelado = false;
   atualizaBotoes();
   poeMsg('Pousa o outro telemóvel, com o marcador, ao lado do objeto. Depois aponta para o marcador, a uns 40 cm.');
