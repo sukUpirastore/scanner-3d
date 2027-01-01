@@ -1,0 +1,13 @@
+Scanner 3D - versao para pores num endereco teu
+
+Dentro da pagina do Claude, o Chrome pode nao deixar usar os sensores AR (ARCore).
+Esta pasta e a mesma pagina, para pores num endereco https teu (por exemplo o teu site,
+ou o GitHub Pages). Aberta assim no Chrome do Android, a camara com sensores pode funcionar.
+
+Como usar:
+1. Copia todos os ficheiros desta pasta (index.html, nuvem.wasm e a pasta ort) para uma pasta
+   do teu site, mantendo os nomes.
+2. Abre esse endereco no Chrome do Android (tem de ser https).
+3. Na primeira vez, a pagina pede o ficheiro da IA (model_quantized.onnx), tal como no Claude.
+
+Fora do Claude, o botao Guardar descarrega o ZIP diretamente.

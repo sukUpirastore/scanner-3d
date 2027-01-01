@@ -1,0 +1,1444 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scanner 3D</title>
+<meta name="claude:search" content="Página que transforma o que a câmara filma numa nuvem de pontos 3D com as cores reais, com um visual futurista e orgânico de néon ciano sobre azul de noite. Uma IA estima a profundidade no próprio telemóvel e o modelo roda-se com o dedo. Passos guiados para medir distâncias reais com uma folha A4 ou um cartão e para juntar várias vistas numa só nuvem. Mostra a superfície com a foto e exporta GLB e PLY para o Blender. Parecido com uma app de digitalização 3D ou fotogrametria simples.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--noite:#08102a;--noite2:#1a1838;--vidro:rgba(14,22,52,.74);--ink:#eefaff;--dim:#9fb3c8;--ciano:#00e6ff;--magenta:#ff3cc8;--barro:#c98a5a;--verde:#50ff96;--linha:rgba(0,230,255,.22)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(120% 80% at 50% 0%,#1d1a44 0%,var(--noite) 55%,#050916 100%);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+#vista{position:fixed;inset:0;touch-action:none}
+#vista canvas{display:block;width:100%;height:100%}
+header{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:10px;padding:12px 16px;pointer-events:none;z-index:2}
+header>*{pointer-events:auto}
+h1{font:700 22px/1 Sora,system-ui,sans-serif;margin:0;letter-spacing:.01em;display:flex;align-items:center;gap:8px}
+h1 i{width:22px;height:22px;border-radius:46% 54% 60% 40%/50% 45% 55% 50%;background:radial-gradient(circle at 35% 35%,#aff8ff,var(--ciano) 45%,#0a5b8a 100%);box-shadow:0 0 14px var(--ciano)}
+h1 span{color:var(--ciano);text-shadow:0 0 12px rgba(0,230,255,.7)}
+#estado{margin-left:auto;font-size:13px;color:var(--ink);background:var(--vidro);border:1px solid var(--linha);border-radius:999px;padding:6px 12px;backdrop-filter:blur(12px);max-width:56vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#previa{position:fixed;left:16px;top:60px;width:min(30vw,150px);border-radius:18px 18px 18px 6px;overflow:hidden;border:1px solid var(--linha);background:#000;display:none;box-shadow:0 0 24px rgba(0,230,255,.18);z-index:1}
+#previa video,#previa canvas,#previa img{display:block;width:100%;height:auto}
+#fps{position:absolute;left:8px;bottom:5px;font-size:12px;color:#fff;text-shadow:0 1px 3px #000}
+.seg{position:fixed;right:16px;top:60px;display:flex;background:var(--vidro);border:1px solid var(--linha);border-radius:999px;padding:3px;backdrop-filter:blur(12px);z-index:1}
+.seg button{min-height:36px;padding:0 14px;border:0;border-radius:999px;background:transparent;color:var(--dim);font:600 13px Inter,system-ui,sans-serif;cursor:pointer}
+.seg button.on{background:var(--ciano);color:#03202a;box-shadow:0 0 14px rgba(0,230,255,.55)}
+#bPausa{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--folha,190px) + 14px);min-height:52px;padding:0 26px;border-radius:999px;border:1px solid var(--ciano);background:rgba(0,230,255,.14);color:var(--ink);font:700 16px Sora,system-ui,sans-serif;backdrop-filter:blur(10px);box-shadow:0 0 22px rgba(0,230,255,.45);cursor:pointer;z-index:2}
+#bPausa[hidden]{display:none}
+#folha{position:fixed;left:0;right:0;bottom:0;z-index:3;padding:0 10px calc(10px + env(safe-area-inset-bottom))}
+#folha .vidro{max-width:720px;margin:0 auto;background:var(--vidro);backdrop-filter:blur(16px);border:1px solid var(--linha);border-radius:28px 28px 22px 22px;box-shadow:0 -8px 40px rgba(0,0,0,.35),inset 0 1px 0 rgba(0,230,255,.25)}
+#guia{padding:16px 16px 4px}
+#guia[hidden]{display:none}
+#guiaPasso{font:700 12px Sora,system-ui,sans-serif;color:var(--ciano);letter-spacing:.02em;display:flex;align-items:center;gap:8px}
+#guiaPasso::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ciano);box-shadow:0 0 10px var(--ciano)}
+#guia.bom #guiaPasso{color:var(--verde)}#guia.bom #guiaPasso::before{background:var(--verde);box-shadow:0 0 10px var(--verde)}
+#guia.mau #guiaPasso{color:var(--magenta)}#guia.mau #guiaPasso::before{background:var(--magenta);box-shadow:0 0 10px var(--magenta)}
+#guiaTexto{margin:6px 0 0;font-size:15px}
+#guiaGrande{font:700 40px/1.1 Sora,system-ui,sans-serif;margin:6px 0 2px;color:var(--ink);text-shadow:0 0 18px rgba(0,230,255,.6)}
+#guiaGrande:empty{display:none}
+.chips,.acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chips:empty,.acoes:empty{display:none}
+.chips button,.acoes button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--linha);background:rgba(255,255,255,.04);color:var(--ink);font:600 14px Inter,system-ui,sans-serif;cursor:pointer}
+.chips button{border-radius:16px 16px 16px 6px;text-align:left}
+.acoes button.prim{background:var(--ciano);border-color:var(--ciano);color:#03202a;box-shadow:0 0 18px rgba(0,230,255,.45)}
+.acoes button:disabled{opacity:.4;box-shadow:none;cursor:default}
+#guiaCampo{display:flex;gap:8px;align-items:center;margin-top:12px}
+#guiaCampo[hidden]{display:none}
+#guiaCampo input{flex:1;font:16px Inter,system-ui,sans-serif;min-height:44px;border-radius:14px;border:1px solid var(--linha);background:rgba(0,0,0,.25);color:var(--ink);padding:0 12px}
+#aviso{padding:12px 18px 0;font-size:13px;color:var(--dim)}
+#aviso:empty{display:none}
+#barra{height:3px;margin:10px 18px 0;background:rgba(255,255,255,.08);border-radius:2px;overflow:hidden;display:none}
+#barra i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ciano),var(--magenta))}
+nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:8px 6px 6px}
+nav button,nav label{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:62px;border:0;border-radius:20px;background:transparent;color:var(--ink);font:600 12px/1.15 Inter,system-ui,sans-serif;text-align:center;cursor:pointer;position:relative}
+nav svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+nav button.on,nav label.on{color:var(--ciano);background:rgba(0,230,255,.1)}
+nav button.on svg{filter:drop-shadow(0 0 6px var(--ciano))}
+nav button:disabled{opacity:.35;cursor:default}
+#ficheiro,#fModelo{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.cartao{position:fixed;left:50%;top:50%;transform:translate(-50%,-58%);width:min(92vw,440px);max-height:80vh;overflow:auto;z-index:6;background:linear-gradient(160deg,rgba(26,24,56,.96),rgba(8,16,42,.97));border:1px solid var(--linha);border-radius:34px 34px 34px 12px;padding:24px 22px;box-shadow:0 0 0 1px rgba(255,60,200,.12),0 30px 80px rgba(0,0,0,.55),0 0 40px rgba(0,230,255,.12)}
+.cartao[hidden]{display:none}
+.cartao h2{font:700 24px/1.15 Sora,system-ui,sans-serif;margin:0 0 8px}
+.cartao h2 span{color:var(--ciano)}
+.cartao p{margin:0 0 12px;color:var(--dim)}
+.cartao ol{margin:0 0 16px;padding:0;list-style:none;counter-reset:p}
+.cartao li{counter-increment:p;display:grid;grid-template-columns:34px 1fr;gap:10px;align-items:start;margin-bottom:12px}
+.cartao li::before{content:counter(p);width:30px;height:30px;border-radius:50% 50% 50% 18%;display:grid;place-items:center;font:700 14px Sora,system-ui,sans-serif;color:#03202a;background:var(--ciano);box-shadow:0 0 12px rgba(0,230,255,.6)}
+.cartao .acoes a,.cartao .acoes label{min-height:48px;padding:0 18px;border-radius:999px;display:inline-flex;align-items:center;font:600 15px Inter,system-ui,sans-serif;text-decoration:none;cursor:pointer;border:1px solid var(--linha);color:var(--ink)}
+.cartao .acoes .prim{background:var(--ciano);border-color:var(--ciano);color:#03202a;box-shadow:0 0 18px rgba(0,230,255,.45)}
+.cartao .acoes a.sec{border-color:var(--magenta);color:#ffd6f4}
+.cartao .nota{font-size:13px}
+#veu{position:fixed;inset:0;background:rgba(3,6,18,.55);backdrop-filter:blur(3px);z-index:5}
+#veu[hidden]{display:none}
+#mais{position:fixed;left:0;right:0;bottom:0;z-index:7;max-height:82vh;overflow:auto;padding:0 10px calc(10px + env(safe-area-inset-bottom))}
+#mais[hidden]{display:none}
+#mais .vidro{max-width:720px;margin:0 auto;background:linear-gradient(160deg,rgba(26,24,56,.97),rgba(8,16,42,.98));border:1px solid var(--linha);border-radius:30px 30px 22px 22px;padding:18px 18px 14px}
+#mais h3{font:700 18px Sora,system-ui,sans-serif;margin:0 0 12px;display:flex;align-items:center;justify-content:space-between}
+#mais h4{font:600 13px Inter,system-ui,sans-serif;color:var(--ciano);margin:16px 0 6px}
+.ajustes{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 16px;font-size:13px;color:var(--dim)}
+.ajustes label{display:flex;flex-direction:column;gap:2px}
+input[type=range]{width:100%;accent-color:var(--ciano);height:28px}
+select{font:16px Inter,system-ui,sans-serif;min-height:42px;border-radius:14px;border:1px solid var(--linha);background:rgba(0,0,0,.3);color:var(--ink);padding:0 10px;width:100%}
+#infoIA{font-size:13px;color:var(--dim);margin-top:8px}
+#medida{position:fixed;left:0;top:0;transform:translate(-50%,-150%);background:rgba(8,16,42,.86);border:1px solid var(--ciano);color:var(--ink);font:700 16px/1 Sora,system-ui,sans-serif;padding:8px 12px;border-radius:14px 14px 14px 4px;pointer-events:none;white-space:nowrap;display:none;box-shadow:0 0 16px rgba(0,230,255,.5);z-index:1}
+button:focus-visible,nav label:focus-within,input:focus-visible,select:focus-visible,a:focus-visible,.cartao label:focus-within{outline:2px solid var(--magenta);outline-offset:2px}
+#arUI{position:fixed;inset:0;z-index:9;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:14px 14px calc(16px + env(safe-area-inset-bottom));font:15px/1.4 Inter,system-ui,sans-serif;color:var(--ink)}
+#arUI[hidden]{display:none}
+#arUI>*{pointer-events:auto}
+#arTopo{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;background:var(--vidro);border:1px solid var(--linha);border-radius:999px;padding:8px 14px;align-self:flex-start;font-size:13px}
+#arTopo b{font:700 15px Sora,system-ui,sans-serif}#arTopo b span{color:var(--ciano)}
+#arInfo{color:var(--dim)}
+#arMira{pointer-events:none;align-self:center;width:46px;height:46px;border:2px solid var(--ciano);border-radius:46% 54% 50% 50%/52% 48% 52% 48%;box-shadow:0 0 14px var(--ciano)}
+#arBaixo{background:var(--vidro);border:1px solid var(--linha);border-radius:28px 28px 22px 22px;padding:14px 16px}
+#arBaixo .acoes button{min-height:52px;padding:0 20px;font-size:15px}
+#arBaixo .acoes button.prim{flex:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="vista"></div>
+<header>
+  <h1><i></i>Scanner <span>3D</span></h1>
+  <div id="estado" role="status">A preparar…</div>
+  <claude-share></claude-share>
+</header>
+<div id="previa"><div id="fonte"></div><div id="fps"></div></div>
+<div class="seg" role="group" aria-label="Como mostrar o modelo"><button id="bPontos" class="on">Pontos</button><button id="bSup">Superfície</button></div>
+<div id="medida"></div>
+<button id="bPausa" hidden>Congelar</button>
+
+<div id="veu" hidden></div>
+<div id="boas" class="cartao" hidden role="dialog" aria-labelledby="boasT">
+  <h2 id="boasT">Olá! Vamos pôr a <span>IA</span> no teu telemóvel</h2>
+  <p>O scanner usa uma IA que adivinha a que distância está cada ponto da imagem. Ela corre aqui no telemóvel, sem internet. Só tens de a instalar uma vez.</p>
+  <ol>
+    <li><div>Toca em <b>Descarregar a IA</b>. O ficheiro (27 MB) vai para as Transferências.</div></li>
+    <li><div>Volta a esta página e toca em <b>Escolher o ficheiro</b>. Escolhe o <b>model_quantized.onnx</b>.</div></li>
+  </ol>
+  <div class="acoes">
+    <a class="prim" href="https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_quantized.onnx" target="_blank" rel="noopener">Descarregar a IA</a>
+    <label id="lModelo" class="sec">Escolher o ficheiro<input id="fModelo" type="file" accept=".onnx,application/octet-stream"></label>
+  </div>
+  <p class="nota" id="boasNota" style="margin-top:14px">A página confirma que é o ficheiro certo e guarda-o neste browser.</p>
+  <div class="acoes"><a href="#" id="bVerExemplo">Ver um exemplo primeiro</a></div>
+</div>
+<div id="dicas" class="cartao" hidden role="dialog" aria-labelledby="dicasT">
+  <h2 id="dicasT">A IA está <span>pronta</span></h2>
+  <ol>
+    <li><div><b>Câmara</b> filma ao vivo. <b>Foto</b> usa uma foto ou um vídeo teu. Move o telemóvel devagar.</div></li>
+    <li><div>Toca em <b>Congelar</b> e roda o modelo com um dedo. Aproxima com dois.</div></li>
+    <li><div><b>Medir</b> guia-te passo a passo, com uma folha A4 ou um cartão como régua.</div></li>
+    <li><div><b>Juntar</b> cola várias vistas numa só. <b>Guardar</b> exporta para o Blender.</div></li>
+  </ol>
+  <div class="acoes"><button class="prim" id="bPercebi">Percebi</button></div>
+</div>
+
+<div id="mais" hidden role="dialog" aria-labelledby="maisT">
+  <div class="vidro">
+    <h3 id="maisT">Mais opções <button id="bFechaMais" style="min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--linha);background:transparent;color:var(--ink);font:600 14px Inter,system-ui,sans-serif">Fechar</button></h3>
+    <div class="acoes" style="margin-top:0">
+      <button id="bExemplo">Ver o exemplo</button>
+      <button id="bTodas" hidden>Ver só a vista atual</button>
+      <button id="bLimpar" hidden>Apagar vistas juntas</button>
+      <button id="bAR">Câmara com sensores (AR)</button>
+      <button id="bDicas">Ver as dicas</button>
+    </div>
+    <h4>Imagem</h4>
+    <div class="ajustes">
+      <label>Detalhe da IA <input id="rDetalhe" type="range" min="1" max="3" step="1" value="2"></label>
+      <label>Alisar a superfície <input id="rSuave" type="range" min="0" max="4" step="1" value="2"></label>
+      <label>Densidade de pontos <input id="rPasso" type="range" min="1" max="4" step="1" value="1"></label>
+      <label>Limpar arestas <input id="rAresta" type="range" min="2" max="40" step="1" value="12"></label>
+      <label>Tamanho do ponto <input id="rTam" type="range" min="2" max="30" step="1" value="10"></label>
+    </div>
+    <h4>IA</h4>
+    <div class="ajustes">
+      <label>A IA corre no <select id="sProc"><option value="auto">Automático</option><option value="gpu">Placa gráfica</option><option value="cpu">Processador</option></select></label>
+    </div>
+    <div id="infoIA"></div>
+    <div class="acoes"><button id="bOutroModelo">Outro ficheiro da IA</button></div>
+  </div>
+</div>
+
+<div id="arUI" hidden>
+  <div id="arTopo"><b>Sensores <span>AR</span></b><span id="arInfo"></span></div>
+  <div id="arMira"></div>
+  <div id="arBaixo">
+    <div id="arMsg">Aponta para o que queres digitalizar e toca em Capturar. Depois anda à volta e captura mais vezes.</div>
+    <div class="acoes"><button id="arCapturar" class="prim">Capturar</button><button id="arDesfazer" disabled>Desfazer</button><button id="arSair">Concluir</button></div>
+  </div>
+</div>
+<div id="folha">
+  <div class="vidro">
+    <div id="guia" hidden>
+      <div id="guiaPasso"></div>
+      <div id="guiaGrande"></div>
+      <p id="guiaTexto"></p>
+      <div id="guiaCampo" hidden><input id="iOutro" type="number" inputmode="decimal" min="0.1" step="0.1" placeholder="Medida real em cm" aria-label="Medida real em centímetros"></div>
+      <div class="chips" id="guiaChips"></div>
+      <div class="acoes" id="guiaAcoes"></div>
+    </div>
+    <div id="aviso" aria-live="polite"></div>
+    <div id="barra"><i></i></div>
+    <nav aria-label="Ferramentas">
+      <button id="bCamara"><svg viewBox="0 0 24 24"><path d="M4 8.5c0-1.1.9-2 2-2h1.8l1.4-2h5.6l1.4 2H18c1.1 0 2 .9 2 2V17c0 1.1-.9 2-2 2H6c-1.1 0-2-.9-2-2z"/><circle cx="12" cy="12.6" r="3.6"/></svg><span id="tCamara">Câmara</span></button>
+      <label id="lFicheiro"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4.5 3.5"/></svg>Foto<input id="ficheiro" type="file" accept="image/*,video/*" capture="environment"></label>
+      <button id="bMedir" disabled><svg viewBox="0 0 24 24"><path d="M3.5 15.5L15.5 3.5l5 5-12 12z"/><path d="M7 12l2 2M9.5 9.5l1.5 1.5M12 7l2 2"/></svg>Medir</button>
+      <button id="bJuntar" disabled><svg viewBox="0 0 24 24"><path d="M12 3.5l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 16.5l8 4 8-4"/></svg><span id="tJuntar">Juntar</span></button>
+      <button id="bExportar" disabled><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M4.5 16.5v1.5c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2v-1.5"/></svg>Guardar</button>
+    </nav>
+    <div style="display:flex;justify-content:center;padding:0 0 4px"><button id="bMais" style="min-height:36px;padding:0 18px;border:0;border-radius:999px;background:transparent;color:var(--dim);font:600 13px Inter,system-ui,sans-serif;cursor:pointer">Mais opções</button></div>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $ = i => document.getElementById(i);
+const estado = t => { $('estado').textContent = t; };
+const aviso = t => { $('aviso').textContent = t; };
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const guarda = { le(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, poe(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+const MODELO = 'modelo/depth-anything-v2-small-q8.onnx';
+const LADOS = [182, 252, 336];           // lado maior da imagem dada à IA (múltiplo de 14)
+const MAXN = 336 * 336;                  // píxeis máximos por imagem
+const MAXVISTAS = 15;
+
+// ---------- Blood (WebAssembly): profundidade + cores -> pontos 3D ----------
+let blood = null, bp = null;
+async function carregaBlood() {
+  const r = await fetch('nuvem.wasm');
+  if (!r.ok) throw new Error('nuvem.wasm ' + r.status);
+  const { instance } = await WebAssembly.instantiate(await r.arrayBuffer(), {});
+  const e = instance.exports;
+  e.__wasm_call_ctors && e.__wasm_call_ctors();
+  const al = (n) => { const p = e.blood_alloc(n, 16) >>> 0; if (!p) throw new Error('sem memória'); return p; };
+  bp = { d: al(MAXN * 4), c: al(MAXN * 4), o: al(MAXN * 24), g: al(MAXN * 4) };
+  blood = e;
+}
+function pontos(depth, rgba, w, h, passo, aresta, focalPx) {
+  const n = w * h, e = blood, buf = e.memory.buffer;
+  new Float32Array(buf, bp.d, n).set(depth);
+  new Uint8Array(buf, bp.c, n * 4).set(rgba);
+  const gw = Math.ceil(w / passo), gh = Math.ceil(h / passo);
+  const focal = focalPx || w * 0.866;   // sem sensores: campo de visão de ~60°
+  const k = e.nuvem_pontos(bp.d, n, bp.c, n * 4, w, h, passo, focal, aresta, bp.o, MAXN * 6, bp.g, gw * gh) >>> 0;
+  const b2 = e.memory.buffer;
+  return { k, dados: new Float32Array(b2, bp.o, k * 6).slice(), grelha: new Int32Array(b2, bp.g, gw * gh).slice(), gw, gh, passo };
+}
+
+// ---------- Alisar a profundidade (filtro bilateral) ----------
+function suaviza(d, w, h, nivel) {
+  if (!nivel) return d;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < d.length; i++) { const v = d[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+  const sr = Math.max(1e-6, (hi - lo) * 0.04), k = -1 / (2 * sr * sr);
+  let a = Float32Array.from(d), b = new Float32Array(d.length);
+  for (let it = 0; it < nivel; it++) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, c = a[i];
+      let s = 0, ws = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy; if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx; if (xx < 0 || xx >= w) continue;
+          const v = a[yy * w + xx], e = v - c, wt = Math.exp(e * e * k) * (dx || dy ? 0.6 : 1);
+          s += v * wt; ws += wt;
+        }
+      }
+      b[i] = s / ws;
+    }
+    const t = a; a = b; b = t;
+  }
+  return a;
+}
+
+// ---------- Ficheiros da IA (Depth Anything v2 small, do Hugging Face) ----------
+const MODELOS = {
+  'model_quantized.onnx': { tam: 27258801, sha: 'fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d', rot: '8 bits (27 MB)' },
+  'model_int8.onnx': { tam: 27258801, sha: '01aa7a23de3f4a0ee1a2bb9997e6918104c85a9f95dea46d27b9b3fb0c6b9001', rot: '8 bits int8 (27 MB)' },
+  'model_fp16.onnx': { tam: 49642442, sha: '2df6223f206b5164e21f664ace61dabeb9bb6a49b8b5a3e00510b4807d0f5b04', rot: '16 bits (50 MB)', gpu: true },
+  'model_q4f16.onnx': { tam: 19126267, sha: 'eca72971aea64216d767c70c534160de53b5435b588d362bac6dbd5a73f9bf1e', rot: '4 bits (19 MB)', gpu: true },
+  'model.onnx': { tam: 99060839, sha: 'afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c', rot: 'completo (99 MB)' }
+};
+const BD = { nome: 'scanner3d', loja: 'ia' };
+const chaveBD = nome => nome === 'model_quantized.onnx' ? 'depth-anything-v2-small-q8' : 'depth-anything-v2-small:' + nome;
+const nomeDeChave = k => k === 'depth-anything-v2-small-q8' ? 'model_quantized.onnx' : String(k).replace('depth-anything-v2-small:', '');
+function abreBD() {
+  return new Promise((ok, falha) => {
+    const q = indexedDB.open(BD.nome, 1);
+    q.onupgradeneeded = () => q.result.createObjectStore(BD.loja);
+    q.onsuccess = () => ok(q.result); q.onerror = () => falha(q.error);
+  });
+}
+async function bdLe(chave) {
+  try {
+    const db = await abreBD();
+    return await new Promise(ok => { const q = db.transaction(BD.loja).objectStore(BD.loja).get(chave); q.onsuccess = () => ok(q.result || null); q.onerror = () => ok(null); });
+  } catch (e) { return null; }
+}
+async function bdChaves() {
+  try {
+    const db = await abreBD();
+    return await new Promise(ok => { const q = db.transaction(BD.loja).objectStore(BD.loja).getAllKeys(); q.onsuccess = () => ok((q.result || []).map(nomeDeChave).filter(n => MODELOS[n])); q.onerror = () => ok([]); });
+  } catch (e) { return []; }
+}
+async function bdGrava(chave, bytes) {
+  try {
+    const db = await abreBD();
+    await new Promise(ok => { const t = db.transaction(BD.loja, 'readwrite'); t.objectStore(BD.loja).put(bytes, chave); t.oncomplete = ok; t.onerror = ok; t.onabort = ok; });
+  } catch (e) {}
+}
+async function identifica(bytes, nomeFicheiro) {
+  const cand = Object.keys(MODELOS).filter(n => MODELOS[n].tam === bytes.length);
+  if (!cand.length) return null;
+  if (!(self.crypto && crypto.subtle)) return cand.includes(nomeFicheiro) ? nomeFicheiro : cand[0];
+  const h = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
+  return cand.find(n => MODELOS[n].sha === h) || null;
+}
+
+// ---------- Motor da IA: placa gráfica (WebGPU) ou processador ----------
+const ORT_URL = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
+let gpuOk = false, ortTipo = '', sessao = null, semModelo = false, modeloBytes = null, modeloNome = null, motor = '';
+async function temGPU() { try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch (e) { return false; } }
+function carregaScript(src) {
+  return new Promise((ok, falha) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => falha(new Error('Não consegui carregar o motor da IA.')); document.head.appendChild(s); });
+}
+async function preparaProc() {
+  gpuOk = await temGPU();
+  const g = $('sProc').querySelector('option[value=gpu]');
+  if (!gpuOk) { g.disabled = true; g.textContent = 'Placa gráfica (não há neste browser)'; }
+  const v = guarda.le('proc');
+  if (v && (v !== 'gpu' || gpuOk)) $('sProc').value = v;
+}
+async function carregaORT(tipo) {       // 'gpu': motor com WebGPU (também corre no processador); 'cpu': só processador, mais leve
+  await carregaScript(ORT_URL + (tipo === 'gpu' ? 'ort.webgpu.min.js' : 'ort.wasm.min.js'));
+  ortTipo = tipo;
+  ort.env.wasm.numThreads = 1;
+  ort.env.wasm.proxy = false;
+  ort.env.wasm.wasmPaths = new URL('ort/', location.href).href;
+}
+const preferirGPU = () => gpuOk && $('sProc').value !== 'cpu';
+// Automático: placa gráfica só com os ficheiros de 16 ou 4 bits; o de 8 bits costuma ir melhor no processador
+const usarGPU = nome => gpuOk && ($('sProc').value === 'gpu' || ($('sProc').value === 'auto' && !!(MODELOS[nome] && MODELOS[nome].gpu)));
+function mostraInfoIA() {
+  $('infoIA').textContent = sessao ? 'IA: Depth Anything v2 small, ' + MODELOS[modeloNome].rot + ', a correr no ' + motor + '.' : 'A IA ainda não está carregada.';
+}
+async function criaSessao(bytes, nome) {
+  const antiga = sessao; sessao = null;
+  if (antiga) { try { await antiga.release(); } catch (e) {} }
+  modeloBytes = bytes; modeloNome = nome;
+  if (usarGPU(nome) && ortTipo !== 'gpu') {   // o motor leve não tem placa gráfica: recarrega a página com o outro
+    guarda.poe('modelo', nome);
+    estado('A mudar o motor da IA…');
+    location.reload();
+    return new Promise(() => {});
+  }
+  estado('A preparar a IA…');
+  let nota = '';
+  if (usarGPU(nome)) {
+    try {
+      sessao = await ort.InferenceSession.create(bytes, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' });
+      motor = 'placa gráfica';
+      if (!MODELOS[nome].gpu) nota = 'Na placa gráfica, o ficheiro model_fp16.onnx (50 MB) costuma ser mais rápido do que este.';
+    } catch (e) { sessao = null; nota = 'A placa gráfica não aceitou esta IA, por isso está a correr no processador.'; }
+  }
+  if (!sessao) {
+    sessao = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }); motor = 'processador';
+    if (gpuOk && !nota && $('sProc').value === 'auto') nota = 'Este telemóvel tem placa gráfica. Para a usares, carrega também o ficheiro model_fp16.onnx (50 MB) em Ajustes, com "Outro ficheiro da IA".';
+  }
+  semModelo = false;
+  mostraBoas(false);
+  guarda.poe('modelo', nome);
+  mostraInfoIA();
+  return nota;
+}
+function escolheModelo(nomes) {
+  if (preferirGPU()) { const g = ['model_fp16.onnx', 'model_q4f16.onnx'].find(n => nomes.includes(n)); if (g) return g; }
+  const ult = guarda.le('modelo');
+  if (ult && nomes.includes(ult)) return ult;
+  return ['model_quantized.onnx', 'model_int8.onnx', 'model_fp16.onnx', 'model_q4f16.onnx', 'model.onnx'].find(n => nomes.includes(n));
+}
+async function carregaModelo(nomes, nome) {
+  const r = await fetch(MODELO).catch(() => null);
+  if (r && r.ok) {
+    const total = +r.headers.get('content-length') || 0;
+    const leitor = r.body.getReader(), partes = [];
+    let rec = 0;
+    $('barra').style.display = 'block';
+    for (;;) {
+      const { done, value } = await leitor.read();
+      if (done) break;
+      partes.push(value); rec += value.length;
+      estado('A descarregar a IA: ' + (rec / 1048576).toFixed(1) + (total ? ' de ' + (total / 1048576).toFixed(1) : '') + ' MB');
+      if (total) $('barra').firstElementChild.style.width = (100 * rec / total) + '%';
+    }
+    const bytes = new Uint8Array(rec);
+    let o = 0; for (const p of partes) { bytes.set(p, o); o += p.length; }
+    $('barra').style.display = 'none';
+    return criaSessao(bytes, 'model_quantized.onnx');
+  }
+  const guardado = nome ? await bdLe(chaveBD(nome)) : null;
+  if (!guardado) { semModelo = true; mostraInfoIA(); return ''; }
+  return criaSessao(guardado instanceof Uint8Array ? guardado : new Uint8Array(guardado), nome);
+}
+$('fModelo').addEventListener('change', async ev => {
+  const f = ev.target.files && ev.target.files[0];
+  ev.target.value = '';
+  if (!f || typeof ort === 'undefined') return;
+  try {
+    estado('A verificar o ficheiro da IA…');
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const nome = await identifica(bytes, f.name);
+    if (!nome) { estado('Ficheiro errado'); $('boasNota').textContent = 'Este não é o ficheiro certo. Escolhe o model_quantized.onnx que descarregaste.'; aviso('Este não é um dos ficheiros da IA. Tem de ser um .onnx da pasta onnx do depth-anything-v2-small, por exemplo model_quantized.onnx ou model_fp16.onnx.'); return; }
+    await bdGrava(chaveBD(nome), bytes);
+    const nota = await criaSessao(bytes, nome);
+    estado('IA pronta · ' + motor);
+    aviso('IA carregada e guardada neste browser. ' + nota);
+    depoisDeCarregarIA();
+  } catch (e) { estado('A IA não arrancou'); aviso(String(e.message || e)); }
+});
+$('bOutroModelo').addEventListener('click', () => $('fModelo').click());
+$('sProc').addEventListener('change', async () => {
+  guarda.poe('proc', $('sProc').value);
+  if (typeof ort === 'undefined') return;
+  try {
+    const nomes = await bdChaves();
+    let nome = modeloNome, bytes = modeloBytes;
+    const melhor = nomes.length ? escolheModelo(nomes) : null;
+    if (melhor && melhor !== nome) { const b = await bdLe(chaveBD(melhor)); if (b) { nome = melhor; bytes = b instanceof Uint8Array ? b : new Uint8Array(b); } }
+    if (!bytes) return;
+    const nota = await criaSessao(bytes, nome);
+    estado('Pronto. A IA corre no ' + motor + '.');
+    aviso(nota || 'Vê o número de vistas por segundo na pré-visualização para comparar.');
+  } catch (e) { estado('A IA não arrancou'); aviso(String(e.message || e)); }
+});
+
+// ---------- Profundidade de uma imagem ----------
+const tela = document.createElement('canvas');
+const ctx = tela.getContext('2d', { willReadFrequently: true });
+const texCv = document.createElement('canvas');
+const texCtx = texCv.getContext('2d');
+function copiaTextura(src, sw, sh) {
+  const r = Math.min(1, 1024 / Math.max(sw, sh)), w = Math.max(1, Math.round(sw * r)), h = Math.max(1, Math.round(sh * r));
+  if (texCv.width !== w || texCv.height !== h) { texCv.width = w; texCv.height = h; }
+  texCtx.drawImage(src, 0, 0, w, h);
+}
+function tamanho(sw, sh) {
+  const L = LADOS[+$('rDetalhe').value - 1];
+  const r = sw / sh;
+  const w = r >= 1 ? L : Math.max(14, Math.round(L * r / 14) * 14);
+  const h = r >= 1 ? Math.max(14, Math.round(L / r / 14) * 14) : L;
+  return [w, h];
+}
+async function profundidade(src, sw, sh) {
+  const [w, h] = tamanho(sw, sh);
+  tela.width = w; tela.height = h;
+  ctx.drawImage(src, 0, 0, w, h);
+  copiaTextura(src, sw, sh);
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  const n = w * h, x = new Float32Array(3 * n);
+  const m = [0.485, 0.456, 0.406], s = [0.229, 0.224, 0.225];
+  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) x[c * n + i] = (rgba[i * 4 + c] / 255 - m[c]) / s[c];
+  if (!sessao) throw new Error('A IA está a mudar de motor. Tenta outra vez.');
+  const ss = sessao, corre = t16 => ss.run({ [ss.inputNames[0]]: t16 ? new ort.Tensor('float16', floatParaMeia(x), [1, 3, h, w]) : new ort.Tensor('float32', x, [1, 3, h, w]) });
+  let res;
+  if (ss.entrada16) res = await corre(true);
+  else try { res = await corre(false); } catch (e) { if (!/float16|type/i.test(String(e && e.message))) throw e; res = await corre(true); ss.entrada16 = true; }
+  const t = res[sessao.outputNames[0]];
+  const oh = t.dims[t.dims.length - 2], ow = t.dims[t.dims.length - 1];
+  let d = t.data;
+  if (d instanceof Uint16Array) d = meiaParaFloat(d);   // modelos de 16 bits
+  if (oh !== h || ow !== w) {                  // reamostra se a IA devolver outro tamanho
+    const r = new Float32Array(n);
+    for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) r[yy * w + xx] = d[Math.floor(yy * oh / h) * ow + Math.floor(xx * ow / w)];
+    d = r;
+  }
+  return { depth: d, rgba, w, h };
+}
+function floatParaMeia(f) {
+  const u = new Uint16Array(f.length), fv = new Float32Array(1), iv = new Uint32Array(fv.buffer);
+  for (let i = 0; i < f.length; i++) {
+    fv[0] = f[i]; const x = iv[0], s = (x >>> 16) & 0x8000, e = ((x >>> 23) & 255) - 112, m = x & 0x7fffff;
+    u[i] = e <= 0 ? s | ((m | 0x800000) >> (1 - e + 13)) * (e > -11 ? 1 : 0) : e >= 31 ? s | 0x7c00 : s | (e << 10) | (m >> 13);
+  }
+  return u;
+}
+function meiaParaFloat(u) {
+  const f = new Float32Array(u.length);
+  for (let i = 0; i < u.length; i++) {
+    const h = u[i], s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023;
+    f[i] = e === 0 ? s * m * 5.960464477539063e-8 : e === 31 ? (m ? NaN : s * Infinity) : s * (1 + m / 1024) * Math.pow(2, e - 15);
+  }
+  return f;
+}
+
+// ---------- Vista 3D ----------
+const cena = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(60, 1, 0.01, 200);
+cam.position.set(0, 0, 0.5);
+const rend = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+rend.setPixelRatio(Math.min(devicePixelRatio, 2));
+rend.setClearColor(0x000000, 0);
+$('vista').appendChild(rend.domElement);
+const ctrl = new THREE.OrbitControls(cam, rend.domElement);
+ctrl.target.set(0, 0, -1.2); ctrl.enableDamping = true; ctrl.update();
+const buf = new THREE.InterleavedBuffer(new Float32Array(MAXN * 6), 6);
+buf.setUsage(THREE.DynamicDrawUsage);
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.InterleavedBufferAttribute(buf, 3, 0));
+geo.setAttribute('color', new THREE.InterleavedBufferAttribute(buf, 3, 3));
+geo.setDrawRange(0, 0);
+const mat = new THREE.PointsMaterial({ size: 0.01, vertexColors: true, sizeAttenuation: true });
+const nuvem = new THREE.Points(geo, mat);
+nuvem.frustumCulled = false;
+cena.add(nuvem);
+let malha = null, texAtual = null;
+const grupo = new THREE.Group();
+cena.add(grupo);
+function redimensiona() {
+  const w = innerWidth, h = innerHeight;
+  rend.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+}
+addEventListener('resize', redimensiona); redimensiona();
+$('rTam').addEventListener('input', () => { mat.size = +$('rTam').value / 1000; });
+mat.size = +$('rTam').value / 1000;
+
+// superfície: triângulos entre vizinhos da grelha, com a foto por cima
+function malhaDados(p) {
+  const k = p.k, pos = new Float32Array(k * 3), uv = new Float32Array(k * 2), idx = [];
+  for (let i = 0; i < k; i++) { pos[i * 3] = p.dados[i * 6]; pos[i * 3 + 1] = p.dados[i * 6 + 1]; pos[i * 3 + 2] = p.dados[i * 6 + 2]; }
+  for (let j = 0; j < p.gh; j++) for (let i = 0; i < p.gw; i++) {
+    const g = p.grelha[j * p.gw + i];
+    if (g >= 0) { uv[g * 2] = (i * p.passo + 0.5) / p.w; uv[g * 2 + 1] = (j * p.passo + 0.5) / p.h; }
+  }
+  for (let j = 0; j + 1 < p.gh; j++) for (let i = 0; i + 1 < p.gw; i++) {
+    const a = p.grelha[j * p.gw + i], b = p.grelha[j * p.gw + i + 1], c = p.grelha[(j + 1) * p.gw + i], d = p.grelha[(j + 1) * p.gw + i + 1];
+    if (a >= 0 && b >= 0 && c >= 0) idx.push(a, c, b);
+    if (b >= 0 && c >= 0 && d >= 0) idx.push(b, c, d);
+  }
+  return { pos, uv, idx: Uint32Array.from(idx) };   // uv com v a crescer para baixo (como no glTF)
+}
+function geoMalha(m) {
+  const g = new THREE.BufferGeometry(), uv3 = new Float32Array(m.uv.length);
+  for (let i = 0; i < m.uv.length; i += 2) { uv3[i] = m.uv[i]; uv3[i + 1] = 1 - m.uv[i + 1]; }
+  g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv3, 2));
+  g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+  return g;
+}
+function texturaAtual() {
+  if (!texAtual || texAtual.image.width !== texCv.width || texAtual.image.height !== texCv.height || texAtual.userData.w !== texCv.width || texAtual.userData.h !== texCv.height) {
+    if (texAtual) texAtual.dispose();
+    texAtual = new THREE.CanvasTexture(texCv);
+    texAtual.userData = { w: texCv.width, h: texCv.height };
+  }
+  texAtual.needsUpdate = true;
+  return texAtual;
+}
+function refazMalha() {
+  if (malha) { cena.remove(malha); malha.geometry.dispose(); malha.material.dispose(); malha = null; }
+  if (!verSup || !ultimo || !ultimo.k) return;
+  malha = new THREE.Mesh(geoMalha(malhaDados(ultimo)), new THREE.MeshBasicMaterial({ map: texturaAtual(), side: THREE.DoubleSide }));
+  malha.frustumCulled = false;
+  cena.add(malha);
+}
+
+
+let ultimo = null, verSup = false, verTodas = false;
+function mostra(p) {
+  buf.array.set(p.dados);
+  buf.needsUpdate = true;
+  buf.updateRange = { offset: 0, count: p.k * 6 };
+  geo.setDrawRange(0, p.k);
+  ultimo = p;
+  if (!verTodas && modo === 'medir' && etapa !== 'escolhe') limpaMarcas();
+  refazMalha();
+  atualizaBotoes();
+}
+const temAlgo = () => !!(ultimo && ultimo.k) || (verTodas && vistas.length > 0);
+function atualizaVisibilidade() {
+  nuvem.visible = !verTodas && !verSup;
+  if (malha) malha.visible = !verTodas;
+  grupo.visible = verTodas;
+  for (const v of vistas) { v.pts.visible = !verSup; v.sup.visible = verSup; }
+}
+function atualizaBotoes() {
+  const n = vistas.length, algo = temAlgo();
+  $('bMedir').disabled = !algo;
+  $('bJuntar').disabled = !(ultimo && ultimo.k) && !n;
+  $('bExportar').disabled = !algo;
+  $('bMedir').classList.toggle('on', modo === 'medir');
+  $('bJuntar').classList.toggle('on', modo === 'juntar');
+  $('tJuntar').textContent = n ? 'Juntar (' + n + ')' : 'Juntar';
+  $('tCamara').textContent = stream ? 'Parar' : 'Câmara';
+  $('bCamara').classList.toggle('on', !!stream);
+  $('bTodas').hidden = !n; $('bLimpar').hidden = !n;
+  $('bTodas').textContent = verTodas ? 'Ver só a vista atual' : 'Ver as vistas juntas';
+  $('bPontos').classList.toggle('on', !verSup); $('bSup').classList.toggle('on', verSup);
+  $('bPausa').hidden = !ativo;
+  $('bPausa').textContent = congelado ? 'Continuar' : 'Congelar';
+  const g = $('gGuardar'); if (g) g.disabled = !(ultimo && ultimo.k) || n >= MAXVISTAS;
+  document.documentElement.style.setProperty('--folha', $('folha').offsetHeight + 'px');
+  atualizaVisibilidade();
+}
+$('bPontos').addEventListener('click', () => { verSup = false; refazMalha(); atualizaBotoes(); });
+$('bSup').addEventListener('click', () => { verSup = true; refazMalha(); atualizaBotoes(); });
+
+// ---------- Guia passo a passo (no painel de baixo) ----------
+let modo = '', etapa = '';
+function guia(passo, texto, o = {}) {
+  $('guia').hidden = false;
+  $('guia').className = o.tom || '';
+  $('guiaPasso').textContent = passo;
+  $('guiaTexto').textContent = texto;
+  $('guiaGrande').textContent = o.grande || '';
+  $('guiaCampo').hidden = !o.campo;
+  const poe = (id, lista) => {
+    const c = $(id); c.textContent = '';
+    for (const b of lista || []) {
+      const e = document.createElement('button');
+      e.textContent = b.t; if (b.prim) e.className = 'prim'; if (b.id) e.id = b.id; if (b.dis) e.disabled = true;
+      e.addEventListener('click', b.f); c.appendChild(e);
+    }
+  };
+  poe('guiaChips', o.chips); poe('guiaAcoes', o.acoes);
+  aviso('');
+  requestAnimationFrame(atualizaBotoes);
+}
+function fechaGuia() { $('guia').hidden = true; $('guiaAcoes').textContent = ''; requestAnimationFrame(atualizaBotoes); }
+function terminaModo() { modo = ''; etapa = ''; limpaMarcas(); fechaGuia(); atualizaBotoes(); }
+
+// ---------- Medir e acertar a escala ----------
+const marcas = [];
+const bolaGeo = new THREE.SphereGeometry(1, 16, 12), bolaMat = new THREE.MeshBasicMaterial({ color: 0x00e6ff, depthTest: false });
+const bolas = [new THREE.Mesh(bolaGeo, bolaMat), new THREE.Mesh(bolaGeo, bolaMat)];
+const linhaGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+const linha = new THREE.Line(linhaGeo, new THREE.LineBasicMaterial({ color: 0xff3cc8, depthTest: false }));
+for (const o of [...bolas, linha]) { o.visible = false; o.renderOrder = 10; cena.add(o); }
+const ray = new THREE.Raycaster();
+const donoEscala = () => verTodas && vistas.length ? juntas : ultimo;
+function fmtM(m) { return m < 1 ? (m * 100).toLocaleString('pt', { maximumFractionDigits: 1 }) + ' cm' : m.toLocaleString('pt', { maximumFractionDigits: 2 }) + ' m'; }
+function limpaMarcas() { marcas.length = 0; for (const o of [...bolas, linha]) o.visible = false; $('medida').style.display = 'none'; }
+function desenhaMarcas() {
+  bolas.forEach((b, i) => { b.visible = i < marcas.length; if (b.visible) b.position.copy(marcas[i]); });
+  linha.visible = marcas.length === 2;
+  if (linha.visible) { linhaGeo.setFromPoints(marcas); linhaGeo.attributes.position.needsUpdate = true; }
+}
+function textoMedida() {
+  if (marcas.length < 2 || etapa === 'ref') return '';
+  const d = marcas[0].distanceTo(marcas[1]), e = donoEscala() && donoEscala().escala;
+  return e ? fmtM(d * e) : d.toLocaleString('pt', { maximumFractionDigits: 3 }) + ' (sem escala)';
+}
+const REFS = [
+  { t: 'Folha A4, lado comprido', m: 0.297, dica: 'Toca num canto do lado comprido da folha.' },
+  { t: 'Folha A4, lado curto', m: 0.21, dica: 'Toca num canto do lado curto da folha.' },
+  { t: 'Cartão bancário', m: 0.0856, dica: 'Toca numa ponta do lado comprido do cartão.' },
+  { t: 'Outra medida', outro: true }
+];
+let refAtual = null;
+function congelaSeVivo() { if (ativo && !congelado) { congelado = true; if (fonte && fonte.tagName === 'VIDEO' && !stream) fonte.pause(); } }
+function comecaMedir() {
+  if (!temAlgo()) return;
+  if (modo === 'juntar') concluiJuntar(true);
+  modo = 'medir'; limpaMarcas(); congelaSeVivo();
+  const dono = donoEscala();
+  if (dono && dono.escala) etapaMedir(); else etapaEscolhe();
+}
+function etapaEscolhe() {
+  etapa = 'escolhe'; limpaMarcas();
+  guia('Medir · passo 1 de 3', 'Que objeto de tamanho conhecido aparece na imagem? Vai servir de régua.', {
+    chips: REFS.map(r => ({ t: r.t, f: () => escolheRef(r) })),
+    acoes: [{ t: 'Medir sem escala', f: () => etapaMedir() }, { t: 'Cancelar', f: terminaModo }]
+  });
+}
+function escolheRef(r) {
+  if (r.outro) {
+    guia('Medir · passo 1 de 3', 'Escreve a medida real do objeto, em centímetros.', { campo: true, acoes: [
+      { t: 'Continuar', prim: true, f: () => { const v = parseFloat(String($('iOutro').value).replace(',', '.')); if (!(v > 0)) { $('iOutro').focus(); return; } escolheRef({ t: 'Outra', m: v / 100, dica: 'Toca numa ponta do objeto que mediste.' }); } },
+      { t: 'Voltar', f: etapaEscolhe }] });
+    $('iOutro').focus();
+    return;
+  }
+  refAtual = r; etapa = 'ref'; limpaMarcas();
+  guia('Medir · passo 2 de 3', r.dica, { acoes: [{ t: 'Voltar', f: etapaEscolhe }, { t: 'Cancelar', f: terminaModo }] });
+}
+function etapaMedir(msg) {
+  etapa = 'medir'; limpaMarcas();
+  const com = donoEscala() && donoEscala().escala;
+  guia(com ? 'Medir · passo 3 de 3' : 'Medir sem escala', (msg ? msg + ' ' : '') + 'Toca em dois pontos do modelo para medir a distância entre eles.' + (com ? '' : ' Sem escala, o número é só relativo.'), {
+    tom: msg ? 'bom' : '',
+    acoes: [{ t: 'Concluir', prim: true, f: terminaModo }, { t: com ? 'Acertar de novo' : 'Acertar a escala', f: etapaEscolhe }]
+  });
+}
+function mostraResultado() {
+  etapa = 'resultado';
+  const com = donoEscala() && donoEscala().escala;
+  guia('Distância', com ? 'Toca noutro ponto para medir outra vez.' : 'Sem escala, este número é só relativo. Acerta a escala para veres centímetros.', {
+    grande: textoMedida(),
+    acoes: [{ t: 'Concluir', prim: true, f: terminaModo }, { t: 'Medir outra vez', f: () => etapaMedir() }, { t: com ? 'Acertar de novo' : 'Acertar a escala', f: etapaEscolhe }]
+  });
+}
+function visiveis() {
+  if (verTodas) return grupo.children.filter(o => o.visible);
+  return verSup && malha ? [malha] : [nuvem];
+}
+function escolhePonto(cx, cy) {
+  const r = rend.domElement.getBoundingClientRect();
+  ray.setFromCamera({ x: (cx - r.left) / r.width * 2 - 1, y: -((cy - r.top) / r.height) * 2 + 1 }, cam);
+  ray.params.Points.threshold = cam.position.distanceTo(ctrl.target) * 0.015;
+  const hits = ray.intersectObjects(visiveis(), false);
+  if (!hits.length) { aviso('Não apanhei nenhum ponto. Toca mesmo em cima do modelo.'); return; }
+  aviso('');
+  const h = hits[0];
+  const pt = h.object.isPoints ? new THREE.Vector3().fromBufferAttribute(h.object.geometry.attributes.position, h.index).applyMatrix4(h.object.matrixWorld) : h.point.clone();
+  if (etapa === 'resultado') { etapa = 'medir'; marcas.length = 0; }
+  if (marcas.length >= 2) marcas.length = 0;
+  marcas.push(pt);
+  desenhaMarcas();
+  if (etapa === 'ref') {
+    if (marcas.length === 1) guia('Medir · passo 2 de 3', 'Boa. Agora toca na outra ponta.', { acoes: [{ t: 'Recomeçar', f: () => escolheRef(refAtual) }, { t: 'Cancelar', f: terminaModo }] });
+    else {
+      const d = marcas[0].distanceTo(marcas[1]), dono = donoEscala();
+      if (!(d > 0) || !dono) { escolheRef(refAtual); return; }
+      dono.escala = refAtual.m / d;
+      etapaMedir('Escala acertada.');
+    }
+  } else if (etapa === 'medir' && marcas.length === 2) mostraResultado();
+}
+const toques = new Set(); let toque = null;
+rend.domElement.addEventListener('pointerdown', e => { toques.add(e.pointerId); toque = toques.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+rend.domElement.addEventListener('pointerup', e => {
+  toques.delete(e.pointerId);
+  if (toque && modo === 'medir' && etapa !== 'escolhe' && Math.hypot(e.clientX - toque.x, e.clientY - toque.y) < 10 && performance.now() - toque.t < 450) escolhePonto(e.clientX, e.clientY);
+  toque = null;
+});
+rend.domElement.addEventListener('pointercancel', e => { toques.delete(e.pointerId); toque = null; });
+$('bMedir').addEventListener('click', () => { if (modo === 'medir') terminaModo(); else comecaMedir(); });
+// ---------- Juntar várias vistas (encaixe ICP com escala) ----------
+const vistas = [], juntas = { escala: null, ar: false };
+const identidade = () => ({ s: 1, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] });
+function aplica(T, x, y, z) {
+  const R = T.R, s = T.s;
+  return [s * (R[0] * x + R[1] * y + R[2] * z) + T.t[0], s * (R[3] * x + R[4] * y + R[5] * z) + T.t[1], s * (R[6] * x + R[7] * y + R[8] * z) + T.t[2]];
+}
+function compoe(A, B) {           // A(B(x))
+  const a = A.R, b = B.R, R = new Array(9);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) R[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+  const tb = aplica({ s: A.s, R: a, t: [0, 0, 0] }, B.t[0], B.t[1], B.t[2]);
+  return { s: A.s * B.s, R, t: [tb[0] + A.t[0], tb[1] + A.t[1], tb[2] + A.t[2]] };
+}
+function matriz(T) {
+  const R = T.R, s = T.s;
+  return new THREE.Matrix4().set(s * R[0], s * R[1], s * R[2], T.t[0], s * R[3], s * R[4], s * R[5], T.t[1], s * R[6], s * R[7], s * R[8], T.t[2], 0, 0, 0, 1);
+}
+function amostra(p, n) {
+  const passo = Math.max(1, Math.floor(p.k / n)), m = Math.floor(p.k / passo), out = new Float32Array(m * 3);
+  for (let i = 0; i < m; i++) { const s = i * passo * 6; out[i * 3] = p.dados[s]; out[i * 3 + 1] = p.dados[s + 1]; out[i * 3 + 2] = p.dados[s + 2]; }
+  return out;
+}
+function diagonal(a) {
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < a.length; i += 3) { x0 = Math.min(x0, a[i]); x1 = Math.max(x1, a[i]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); z0 = Math.min(z0, a[i + 2]); z1 = Math.max(z1, a[i + 2]); }
+  return Math.hypot(x1 - x0, y1 - y0, z1 - z0) || 1;
+}
+class Grade {
+  constructor(p, c) {
+    this.p = p; this.c = c; this.m = new Map();
+    for (let i = 0; i < p.length / 3; i++) {
+      const k = this.chave(Math.floor(p[i * 3] / c), Math.floor(p[i * 3 + 1] / c), Math.floor(p[i * 3 + 2] / c));
+      let l = this.m.get(k); if (!l) this.m.set(k, l = []); l.push(i);
+    }
+  }
+  chave(x, y, z) { return (x + 1048576) * 4398046511104 + (y + 1048576) * 2097152 + (z + 1048576); }
+  perto(x, y, z) {
+    const c = this.c, ix = Math.floor(x / c), iy = Math.floor(y / c), iz = Math.floor(z / c), p = this.p;
+    let best = -1, bd = Infinity;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let d = -1; d <= 1; d++) {
+      const l = this.m.get(this.chave(ix + a, iy + b, iz + d)); if (!l) continue;
+      for (const i of l) { const dx = p[i * 3] - x, dy = p[i * 3 + 1] - y, dz = p[i * 3 + 2] - z, q = dx * dx + dy * dy + dz * dz; if (q < bd) { bd = q; best = i; } }
+    }
+    return [best, bd];
+  }
+}
+function vetorProprio4(A) {       // Jacobi: vetor próprio do maior valor próprio de uma matriz simétrica 4x4
+  const a = A.map(r => r.slice()), V = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  for (let sw = 0; sw < 60; sw++) {
+    let off = 0; for (let p = 0; p < 4; p++) for (let q = p + 1; q < 4; q++) off += a[p][q] * a[p][q];
+    if (off < 1e-18) break;
+    for (let p = 0; p < 4; p++) for (let q = p + 1; q < 4; q++) {
+      if (Math.abs(a[p][q]) < 1e-20) continue;
+      const th = (a[q][q] - a[p][p]) / (2 * a[p][q]), t = (th >= 0 ? 1 : -1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c;
+      for (let k = 0; k < 4; k++) { const kp = a[k][p], kq = a[k][q]; a[k][p] = c * kp - s * kq; a[k][q] = s * kp + c * kq; }
+      for (let k = 0; k < 4; k++) { const pk = a[p][k], qk = a[q][k]; a[p][k] = c * pk - s * qk; a[q][k] = s * pk + c * qk; }
+      for (let k = 0; k < 4; k++) { const kp = V[k][p], kq = V[k][q]; V[k][p] = c * kp - s * kq; V[k][q] = s * kp + c * kq; }
+    }
+  }
+  let m = 0; for (let i = 1; i < 4; i++) if (a[i][i] > a[m][m]) m = i;
+  return [V[0][m], V[1][m], V[2][m], V[3][m]];
+}
+function semelhanca(src, dst, ia, ib) {   // método de Horn/Umeyama: rotação, escala e translação
+  const n = ia.length; if (n < 6) return null;
+  const mx = [0, 0, 0], my = [0, 0, 0];
+  for (let k = 0; k < n; k++) for (let c = 0; c < 3; c++) { mx[c] += src[ia[k] * 3 + c]; my[c] += dst[ib[k] * 3 + c]; }
+  for (let c = 0; c < 3; c++) { mx[c] /= n; my[c] /= n; }
+  const S = [0, 0, 0, 0, 0, 0, 0, 0, 0]; let vx = 0;
+  for (let k = 0; k < n; k++) {
+    const x = [src[ia[k] * 3] - mx[0], src[ia[k] * 3 + 1] - mx[1], src[ia[k] * 3 + 2] - mx[2]];
+    const y = [dst[ib[k] * 3] - my[0], dst[ib[k] * 3 + 1] - my[1], dst[ib[k] * 3 + 2] - my[2]];
+    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) S[a * 3 + b] += x[a] * y[b];
+    vx += x[0] * x[0] + x[1] * x[1] + x[2] * x[2];
+  }
+  if (vx <= 0) return null;
+  const [xx, xy, xz, yx, yy, yz, zx, zy, zz] = S;
+  const [w, i, j, k] = vetorProprio4([
+    [xx + yy + zz, yz - zy, zx - xz, xy - yx],
+    [yz - zy, xx - yy - zz, xy + yx, zx + xz],
+    [zx - xz, xy + yx, -xx + yy - zz, yz + zy],
+    [xy - yx, zx + xz, yz + zy, -xx - yy + zz]]);
+  const R = [w * w + i * i - j * j - k * k, 2 * (i * j - w * k), 2 * (i * k + w * j),
+    2 * (i * j + w * k), w * w - i * i + j * j - k * k, 2 * (j * k - w * i),
+    2 * (i * k - w * j), 2 * (j * k + w * i), w * w - i * i - j * j + k * k];
+  let num = 0;
+  for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) num += R[a * 3 + b] * S[b * 3 + a];
+  const s = num / vx;
+  if (!(s > 0)) return null;
+  const rm = aplica({ s, R, t: [0, 0, 0] }, mx[0], mx[1], mx[2]);
+  return { s, R, t: [my[0] - rm[0], my[1] - rm[1], my[2] - rm[2]] };
+}
+function icp(src, dst, T0, iters) {
+  const diag = diagonal(dst), pg = Math.max(1, Math.floor(dst.length / 3 / 4000)), dg = pg > 1 ? dst.filter((_, i) => Math.floor(i / 3) % pg === 0) : dst;
+  const gs = [new Grade(dg, diag * 0.05), new Grade(dst, diag * 0.012)];
+  let T = T0;
+  const n = src.length / 3;
+  const emparelha = (g, T) => {
+    const ia = [], ib = [], d2 = [];
+    for (let i = 0; i < n; i++) {
+      const q = aplica(T, src[i * 3], src[i * 3 + 1], src[i * 3 + 2]), [b, d] = g.perto(q[0], q[1], q[2]);
+      if (b >= 0) { ia.push(i); ib.push(b); d2.push(d); }
+    }
+    if (!d2.length) return { ia, ib, d2, lim: 0 };
+    const ord = d2.slice().sort((a, b) => a - b), lim = ord[Math.floor(ord.length / 2)] * 6.25;
+    const ja = [], jb = [], jd = [];
+    for (let k = 0; k < ia.length; k++) if (d2[k] <= lim) { ja.push(ia[k]); jb.push(ib[k]); jd.push(d2[k]); }
+    return { ia: ja, ib: jb, d2: jd };
+  };
+  for (let it = 0; it < iters; it++) {
+    const g = gs[it < iters / 2 ? 0 : 1], e = emparelha(g, T);
+    const Tn = semelhanca(src, g.p, e.ia, e.ib);
+    if (!Tn) break;
+    const mud = Math.abs(Tn.s - T.s) + Math.hypot(Tn.t[0] - T.t[0], Tn.t[1] - T.t[1], Tn.t[2] - T.t[2]) / diag + Tn.R.reduce((s, v, i) => s + Math.abs(v - T.R[i]), 0);
+    T = Tn;
+    if (mud < 1e-4 && it >= iters / 2) break;
+  }
+  const f = emparelha(gs[1], T);
+  const rms = f.d2.length ? Math.sqrt(f.d2.reduce((a, b) => a + b, 0) / f.d2.length) / diag : 1;
+  return { T, rms, junto: f.ia.length / n };
+}
+function amostraMundo() {
+  const partes = vistas.map(v => { const a = v.amostra, o = new Float32Array(a.length); for (let i = 0; i < a.length; i += 3) o.set(aplica(v.T, a[i], a[i + 1], a[i + 2]), i); return o; });
+  const tot = partes.reduce((s, a) => s + a.length, 0), out = new Float32Array(tot); let o = 0;
+  for (const a of partes) { out.set(a, o); o += a.length; }
+  return out;
+}
+function copiaCanvas(cv) { const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); return c; }
+function criaObjetosVista(v) {
+  const g = new THREE.BufferGeometry(), ib = new THREE.InterleavedBuffer(v.p.dados.slice(0, v.p.k * 6), 6);
+  g.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0));
+  g.setAttribute('color', new THREE.InterleavedBufferAttribute(ib, 3, 3));
+  v.pts = new THREE.Points(g, mat);
+  v.tex = new THREE.CanvasTexture(v.cv);
+  v.sup = new THREE.Mesh(geoMalha(malhaDados(v.p)), new THREE.MeshBasicMaterial({ map: v.tex, side: THREE.DoubleSide }));
+  for (const o of [v.pts, v.sup]) { o.matrixAutoUpdate = false; o.matrix.copy(matriz(v.T)); o.frustumCulled = false; grupo.add(o); }
+}
+function tiraObjetosVista(v) {
+  for (const o of [v.pts, v.sup]) { grupo.remove(o); o.geometry.dispose(); }
+  v.sup.material.dispose(); v.tex.dispose();
+}
+function guardaVista() {
+  if (!ultimo || !ultimo.k || vistas.length >= MAXVISTAS) return;
+  if (juntas.ar && vistas.length) { etapaJuntar('As capturas que já tens vieram dos sensores AR, com posição real. Para juntar mais, abre a Câmara com os sensores, ou apaga-as em Mais opções.', 'mau'); return; }
+  const p = ultimo, am = amostra(p, 3000);
+  let T = identidade(), q = null;
+  if (vistas.length) {
+    const ant = vistas[vistas.length - 1];
+    const r1 = icp(am, ant.amostra, identidade(), 30);
+    const r2 = icp(am, amostraMundo(), compoe(ant.T, r1.T), 10);
+    T = r2.T; q = r2;
+  } else juntas.escala = p.escala || null;
+  const v = { p, T, amostra: am, cv: copiaCanvas(texCv) };
+  vistas.push(v);
+  criaObjetosVista(v);
+  verTodas = true; limpaMarcas();
+  if (!q) etapaJuntar('Primeira vista guardada. Agora dá um passo curto para o lado, ou roda um pouco à volta do objeto, e guarda a seguinte.', 'bom');
+  else if (q.junto < 0.35 || q.rms > 0.03) etapaJuntar('Esta vista encaixou mal: só ' + Math.round(q.junto * 100) + '% dos pontos bateram. Toca em Desfazer e tenta com um movimento mais pequeno.', 'mau');
+  else etapaJuntar('Encaixou bem: ' + Math.round(q.junto * 100) + '% dos pontos bateram. Anda mais um pouco e guarda a seguinte.', 'bom');
+}
+function desfazVista() {
+  const v = vistas.pop(); if (!v) return;
+  tiraObjetosVista(v);
+  if (!vistas.length) { verTodas = false; juntas.escala = null; juntas.ar = false; }
+  limpaMarcas(); etapaJuntar('Tirei a última vista.');
+}
+function etapaJuntar(msg, tom) {
+  const n = vistas.length;
+  const texto = msg || (n ? 'Dá um passo curto para o lado, ou roda um pouco à volta do objeto, e guarda a vista seguinte.'
+    : ultimo && ultimo.k ? 'Aponta para o que queres digitalizar e toca em Guardar vista. Depois vais andando à volta e guardando mais vistas.'
+    : 'Abre a Câmara ou escolhe uma Foto, e depois toca em Guardar vista.');
+  guia('Juntar vistas · ' + n + (n === 1 ? ' vista guardada' : ' vistas guardadas'), texto, {
+    tom,
+    acoes: [{ t: 'Guardar vista', prim: true, id: 'gGuardar', dis: !(ultimo && ultimo.k) || n >= MAXVISTAS, f: guardaVista }]
+      .concat(n ? [{ t: 'Desfazer', f: desfazVista }] : [])
+      .concat([{ t: n ? 'Concluir' : 'Cancelar', f: () => concluiJuntar() }])
+  });
+  atualizaBotoes();
+}
+function comecaJuntar() {
+  if (modo === 'medir') terminaModo();
+  modo = 'juntar'; etapa = ''; limpaMarcas();
+  if (vistas.length) verTodas = true;
+  etapaJuntar();
+}
+function concluiJuntar(calado) {
+  modo = ''; etapa = ''; fechaGuia();
+  if (vistas.length) { verTodas = true; if (!calado) aviso('Tens ' + vistas.length + (vistas.length === 1 ? ' vista' : ' vistas') + ' juntas. Roda com o dedo, mede, ou toca em Guardar para exportar.'); }
+  atualizaBotoes();
+}
+$('bJuntar').addEventListener('click', () => { if (modo === 'juntar') concluiJuntar(); else comecaJuntar(); });
+$('bLimpar').addEventListener('click', () => {
+  while (vistas.length) tiraObjetosVista(vistas.pop());
+  verTodas = false; juntas.escala = null; juntas.ar = false; limpaMarcas();
+  if (modo === 'juntar') etapaJuntar('Vistas apagadas. Podes começar de novo.'); else aviso('Vistas apagadas.');
+  fechaMais(); atualizaBotoes();
+});
+$('bTodas').addEventListener('click', () => { verTodas = !verTodas; if (modo === 'medir') terminaModo(); limpaMarcas(); fechaMais(); atualizaBotoes(); });
+
+// ---------- Cena: grelha néon no chão e desenho contínuo ----------
+const grelha = new THREE.GridHelper(8, 32, 0x00e6ff, 0x00e6ff);
+grelha.material.transparent = true; grelha.material.opacity = 0.12; grelha.material.depthWrite = false;
+grelha.position.set(0, -0.75, -1.6);
+cena.add(grelha);
+function anima(tempo, frame) {
+  if (frame && xrSessao) trataFrameXR(frame);
+  else ctrl.update();
+  const esc = cam.position.distanceTo(ctrl.target) * 0.009;
+  for (const b of bolas) b.scale.setScalar(esc);
+  rend.render(cena, cam);
+  const el = $('medida'), t = textoMedida();
+  if (marcas.length === 2 && t && !xrSessao) {
+    const mid = marcas[0].clone().add(marcas[1]).multiplyScalar(0.5).project(cam), r = rend.domElement.getBoundingClientRect();
+    el.textContent = t;
+    el.style.left = (r.left + (mid.x + 1) / 2 * r.width) + 'px'; el.style.top = (r.top + (1 - mid.y) / 2 * r.height) + 'px';
+    el.style.display = mid.z < 1 ? 'block' : 'none';
+  } else el.style.display = 'none';
+}
+
+// ---------- Modo AR (WebXR + ARCore): posição real da câmara e, quando há, profundidade do telemóvel ----------
+let xrSessao = null, xrBinding = null, xrHit = null, xrPedido = false, xrHitPose = null, xrOcupado = false;
+const arTem = { prof: false, cam: false, hit: false };
+function arMsg(t) { $('arMsg').textContent = t; }
+function explicaSemAR(motivo) {
+  guia('Sensores AR', motivo + ' Dentro da página do Claude, o browser pode não deixar usar o ARCore. Nesse caso, a página tem de estar num endereço próprio, aberto no Chrome do Android.', {
+    tom: 'mau',
+    acoes: [{ t: 'Usar a câmara normal', prim: true, f: () => { fechaGuia(); abreCamaraNormal(); } }, { t: 'Fechar', f: fechaGuia }]
+  });
+}
+async function comecaAR() {
+  fechaGuia(); fechaMais();
+  if (!navigator.xr) { explicaSemAR('Este browser não tem WebXR.'); return; }
+  if (vistas.length && !juntas.ar) {
+    guia('Sensores AR', 'As vistas que já juntaste não têm posição real, por isso não se misturam com as do AR. Queres apagá-las e começar de novo?', {
+      acoes: [{ t: 'Apagar e começar', prim: true, f: () => { while (vistas.length) tiraObjetosVista(vistas.pop()); juntas.escala = null; verTodas = false; atualizaBotoes(); comecaAR(); } }, { t: 'Cancelar', f: fechaGuia }]
+    });
+    return;
+  }
+  paraTudo(); if (modo) terminaModo();
+  $('arUI').hidden = false;
+  let s;
+  try {
+    s = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['local'],
+      optionalFeatures: ['depth-sensing', 'camera-access', 'dom-overlay', 'hit-test'],
+      depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32'] },
+      domOverlay: { root: $('arUI') }
+    });
+  } catch (e) {
+    $('arUI').hidden = true;
+    explicaSemAR(e && e.name === 'SecurityError' ? 'Aqui a página não tem autorização para usar o AR.' : e && e.name === 'NotSupportedError' ? 'Este telemóvel ou este browser não tem AR (ARCore).' : 'Não consegui abrir o modo AR (' + String(e && e.message || e) + ').');
+    return;
+  }
+  xrSessao = s;
+  const f = s.enabledFeatures ? Array.from(s.enabledFeatures) : ['depth-sensing', 'camera-access', 'hit-test'];
+  arTem.prof = f.includes('depth-sensing'); arTem.cam = f.includes('camera-access') && !!window.XRWebGLBinding; arTem.hit = f.includes('hit-test');
+  s.addEventListener('end', fimAR);
+  try {
+    rend.xr.enabled = true;
+    rend.xr.setReferenceSpaceType('local');
+    await rend.xr.setSession(s);
+  } catch (e) { arMsg('O AR abriu mas a vista 3D falhou: ' + String(e.message || e)); }
+  if (arTem.cam) { try { xrBinding = new XRWebGLBinding(s, rend.getContext()); } catch (e) { arTem.cam = false; } }
+  if (arTem.hit) { try { xrHit = await s.requestHitTestSource({ space: await s.requestReferenceSpace('viewer') }); } catch (e) { arTem.hit = false; } }
+  ctrl.enabled = false; grelha.visible = false;
+  juntas.ar = true; juntas.escala = 1; verTodas = true; atualizaBotoes();
+  $('arInfo').textContent = 'Posição: sim · Profundidade do telemóvel: ' + (arTem.prof ? 'sim' : 'não') + ' · Cores: ' + (arTem.cam ? 'sim' : 'não');
+  if (!arTem.prof && !(arTem.cam && sessao && arTem.hit)) {
+    arMsg(!arTem.prof && !arTem.cam ? 'Este telemóvel dá a posição, mas não dá a profundidade nem a imagem da câmara à página, por isso não dá para capturar. Toca em Concluir.'
+      : !sessao ? 'Este telemóvel não dá profundidade. Para capturar, carrega primeiro a IA na câmara normal.'
+      : 'Este telemóvel não dá profundidade nem deixa medir a distância às superfícies, por isso não dá para capturar.');
+    $('arCapturar').disabled = true;
+  } else {
+    $('arCapturar').disabled = false;
+    arMsg(arTem.prof ? 'Aponta para o que queres digitalizar e toca em Capturar. Depois anda à volta e captura mais vezes. As posições ficam em metros.'
+      : 'Este telemóvel não dá profundidade, por isso uso a IA e a distância medida pelo telemóvel ao ponto do meio. Aponta o círculo para uma superfície e toca em Capturar.');
+  }
+  $('arDesfazer').disabled = !vistas.length;
+}
+function fimAR() {
+  xrSessao = null; xrBinding = null; xrOcupado = false; xrPedido = false;
+  if (xrHit) { try { xrHit.cancel(); } catch (e) {} xrHit = null; }
+  $('arUI').hidden = true;
+  ctrl.enabled = true; grelha.visible = true;
+  if (vistas.length) {
+    const b = new THREE.Box3();
+    for (const v of vistas) b.expandByObject(v.pts);
+    const c = b.getCenter(new THREE.Vector3()), t = b.getSize(new THREE.Vector3()).length() || 1;
+    ctrl.target.copy(c); cam.position.set(c.x, c.y + t * 0.25, c.z + t * 0.9); ctrl.update();
+    grelha.position.set(c.x, b.min.y, c.z);
+    verTodas = true;
+    aviso('Tens ' + vistas.length + (vistas.length === 1 ? ' captura' : ' capturas') + ' com posição real, em metros. Roda com o dedo, mede sem acertar a escala, ou toca em Guardar.');
+  } else { juntas.ar = false; juntas.escala = null; verTodas = false; aviso('Saíste do AR sem capturas.'); }
+  atualizaBotoes();
+}
+function leCamara(view) {
+  const gl = rend.getContext(), tex = xrBinding.getCameraImage(view.camera), w = view.camera.width, h = view.camera.height;
+  if (!tex || !w || !h) return null;
+  const antes = gl.getParameter(gl.FRAMEBUFFER_BINDING), fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  const px = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, antes); gl.deleteFramebuffer(fb);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const c2 = cv.getContext('2d'), id = c2.createImageData(w, h);
+  for (let y = 0; y < h; y++) id.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);   // a imagem da câmara vem de pernas para o ar
+  c2.putImageData(id, 0, 0);
+  return { cv, data: id.data, w, h };
+}
+function texturaDe(img, gw, gh) {
+  if (img) { const r = Math.min(1, 1024 / Math.max(img.w, img.h)), c = document.createElement('canvas'); c.width = Math.round(img.w * r); c.height = Math.round(img.h * r); c.getContext('2d').drawImage(img.cv, 0, 0, c.width, c.height); return c; }
+  const c = document.createElement('canvas'); c.width = gw; c.height = gh;
+  const g = c.getContext('2d'); g.fillStyle = '#7fe9ff'; g.fillRect(0, 0, gw, gh); return c;
+}
+function juntaCapturaAR(p, cv) {
+  const v = { p, T: identidade(), amostra: amostra(p, 3000), cv, ar: true };
+  vistas.push(v); criaObjetosVista(v);
+  $('arDesfazer').disabled = false;
+  arMsg('Captura ' + vistas.length + ' guardada (' + p.k.toLocaleString('pt') + ' pontos). Anda um pouco à volta e captura outra, ou toca em Concluir.');
+  atualizaBotoes();
+}
+// Pontos a partir da profundidade do próprio telemóvel (em metros)
+function capturaComProfundidade(view, di, img, M) {
+  const P = view.projectionMatrix, GW = 128, GH = Math.max(8, Math.round(GW * P[0] / P[5]));
+  const dm = new Float32Array(GW * GH);
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+    let d = 0; try { d = di.getDepthInMeters((i + 0.5) / GW, (j + 0.5) / GH); } catch (e) { d = 0; }
+    dm[j * GW + i] = d > 0.05 && d < 8 ? d : 0;
+  }
+  const lim = +$('rAresta').value / 100, grelhaI = new Int32Array(GW * GH).fill(-1), dados = [];
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+    const k = j * GW + i, d = dm[k]; if (!d) continue;
+    if (i + 1 < GW && dm[k + 1] && Math.abs(dm[k + 1] - d) / d > lim) continue;
+    if (j + 1 < GH && dm[k + GW] && Math.abs(dm[k + GW] - d) / d > lim) continue;
+    const u = (i + 0.5) / GW, v = (j + 0.5) / GH, nx = u * 2 - 1, ny = 1 - v * 2;
+    const x = (nx + P[8]) * d / P[0], y = (ny + P[9]) * d / P[5], z = -d;
+    const wx = M[0] * x + M[4] * y + M[8] * z + M[12], wy = M[1] * x + M[5] * y + M[9] * z + M[13], wz = M[2] * x + M[6] * y + M[10] * z + M[14];
+    let r = 0.5, g = 0.9, b = 1;
+    if (img) { const px = Math.min(img.w - 1, Math.floor(u * img.w)), py = Math.min(img.h - 1, Math.floor(v * img.h)), o = (py * img.w + px) * 4; r = img.data[o] / 255; g = img.data[o + 1] / 255; b = img.data[o + 2] / 255; }
+    grelhaI[k] = dados.length / 6; dados.push(wx, wy, wz, r, g, b);
+  }
+  const p = { k: dados.length / 6, dados: Float32Array.from(dados), grelha: grelhaI, gw: GW, gh: GH, passo: 1, w: GW, h: GH, escala: 1 };
+  if (!p.k) { arMsg('O telemóvel não deu profundidade nesta imagem. Move-te devagar e tenta outra vez.'); return; }
+  juntaCapturaAR(p, texturaDe(img, GW, GH));
+}
+// Sem profundidade do telemóvel: IA na imagem da câmara + distância real ao ponto do meio (hit-test)
+async function capturaComIA(view, img, M, dist) {
+  xrOcupado = true; arMsg('A calcular a profundidade com a IA…');
+  try {
+    const P = view.projectionMatrix, d = await profundidade(img.cv, img.w, img.h);
+    const p = pontos(suaviza(d.depth, d.w, d.h, +$('rSuave').value), d.rgba, d.w, d.h, +$('rPasso').value, +$('rAresta').value / 100, P[0] * d.w / 2);
+    let c = -1;
+    for (let r = 0; r < 12 && c < 0; r++) for (let dy = -r; dy <= r && c < 0; dy++) for (let dx = -r; dx <= r && c < 0; dx++) {
+      const gx = (p.gw >> 1) + dx, gy = (p.gh >> 1) + dy;
+      if (gx >= 0 && gy >= 0 && gx < p.gw && gy < p.gh && p.grelha[gy * p.gw + gx] >= 0) c = p.grelha[gy * p.gw + gx];
+    }
+    if (c < 0 || !dist) { arMsg('Não consegui medir a distância. Aponta o círculo para o chão ou uma superfície com textura e tenta outra vez.'); return; }
+    const s = dist / -p.dados[c * 6 + 2];
+    for (let i = 0; i < p.k; i++) {
+      const o = i * 6, x = p.dados[o] * s, y = p.dados[o + 1] * s, z = p.dados[o + 2] * s;
+      p.dados[o] = M[0] * x + M[4] * y + M[8] * z + M[12]; p.dados[o + 1] = M[1] * x + M[5] * y + M[9] * z + M[13]; p.dados[o + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
+    }
+    Object.assign(p, { w: d.w, h: d.h, escala: 1 });
+    juntaCapturaAR(p, texturaDe(img));
+  } catch (e) { arMsg('A IA falhou: ' + String(e.message || e)); }
+  finally { xrOcupado = false; }
+}
+function trataFrameXR(frame) {
+  const ref = rend.xr.getReferenceSpace();
+  if (!ref) return;
+  if (xrHit) { const r = frame.getHitTestResults(xrHit); xrHitPose = r.length ? r[0].getPose(ref) : null; }
+  if (!xrPedido || xrOcupado) return;
+  xrPedido = false;
+  const pose = frame.getViewerPose(ref);
+  if (!pose || !pose.views.length) { arMsg('O telemóvel perdeu a posição. Move-te devagar e tenta outra vez.'); return; }
+  const view = pose.views[0], M = Float32Array.from(view.transform.matrix);
+  let img = null;
+  if (xrBinding && view.camera) { try { img = leCamara(view); } catch (e) { img = null; } }
+  let di = null;
+  if (arTem.prof) { try { di = frame.getDepthInformation(view); } catch (e) { di = null; } }
+  if (di) { capturaComProfundidade(view, di, img, M); return; }
+  if (img && sessao) {
+    let dist = 0;
+    if (xrHitPose) { const h = xrHitPose.transform.position; dist = -((h.x - M[12]) * M[8] + (h.y - M[13]) * M[9] + (h.z - M[14]) * M[10]); }
+    capturaComIA(view, img, M, dist > 0.05 ? dist : 0);
+    return;
+  }
+  arMsg('Nesta imagem não houve profundidade nem imagem da câmara. Tenta outra vez.');
+}
+$('bAR').addEventListener('click', comecaAR);
+$('arCapturar').addEventListener('click', () => { if (xrSessao && !xrOcupado) { xrPedido = true; arMsg('A capturar…'); } });
+$('arDesfazer').addEventListener('click', () => {
+  const v = vistas.pop(); if (!v) return;
+  tiraObjetosVista(v); $('arDesfazer').disabled = !vistas.length;
+  if (!vistas.length) verTodas = false;
+  arMsg('Tirei a última captura. Ficam ' + vistas.length + '.'); atualizaBotoes();
+});
+$('arSair').addEventListener('click', () => { if (xrSessao) xrSessao.end().catch(fimAR); else fimAR(); });
+rend.setAnimationLoop(anima);
+
+
+// ---------- Fontes de imagem ----------
+let fonte = null, ativo = false, congelado = false, stream = null, aCorrer = false;
+function poeFonte(el) {
+  const f = $('fonte'); f.textContent = ''; f.appendChild(el);
+  $('previa').style.display = 'block';
+}
+function paraTudo() {
+  ativo = false;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  if (fonte && fonte.tagName === 'VIDEO') { fonte.pause(); if (fonte.dataset.url) URL.revokeObjectURL(fonte.dataset.url); }
+}
+function constroi(d, escala) {
+  const dz = suaviza(d.depth, d.w, d.h, +$('rSuave').value);
+  const p = pontos(dz, d.rgba, d.w, d.h, +$('rPasso').value, +$('rAresta').value / 100);
+  Object.assign(p, { rgba: d.rgba, depth: d.depth, w: d.w, h: d.h, escala: escala || null });
+  mostra(p);
+  return p;
+}
+async function processa(src, sw, sh) { return constroi(await profundidade(src, sw, sh)); }
+async function ciclo() {
+  if (aCorrer) return;
+  aCorrer = true;
+  let t0 = performance.now(), n = 0;
+  while (ativo) {
+    if (congelado || !sessao || !fonte || fonte.readyState < 2 || !fonte.videoWidth) { await espera(120); continue; }
+    try { await processa(fonte, fonte.videoWidth, fonte.videoHeight); }
+    catch (e) { estado('Erro na IA'); aviso(String(e.message || e)); ativo = false; break; }
+    n++;
+    const dt = (performance.now() - t0) / 1000;
+    if (dt > 1) { $('fps').textContent = (n / dt).toFixed(1) + ' vistas/s · ' + motor; t0 = performance.now(); n = 0; }
+    estado(ultimo.k.toLocaleString('pt') + ' pontos');
+    await espera(0);
+  }
+  aCorrer = false;
+}
+function precisaIA() {
+  if (sessao) return true;
+  if (semModelo) mostraBoas(true); else aviso('A IA ainda está a carregar. Espera um momento.');
+  return false;
+}
+function entraSingular() { if (verTodas && modo !== 'juntar') { verTodas = false; } if (modo === 'medir') terminaModo(); }
+$('bCamara').addEventListener('click', () => {
+  if (stream) { paraTudo(); congelado = false; atualizaBotoes(); estado('Câmara parada'); return; }
+  if (navigator.xr) escolheCamara(); else abreCamaraNormal();
+});
+function escolheCamara() {
+  const antes = modo;
+  guia('Câmara', 'Como queres filmar?', {
+    chips: [{ t: 'Com os sensores (AR): posições reais em metros', f: comecaAR }, { t: 'Câmara normal, com a IA', f: () => { fechaGuia(); abreCamaraNormal(); } }],
+    acoes: [{ t: 'Cancelar', f: () => { if (antes === 'juntar') etapaJuntar(); else fechaGuia(); } }]
+  });
+}
+async function abreCamaraNormal() {
+  if (!precisaIA()) return;
+  paraTudo();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  } catch (e) {
+    stream = null;
+    aviso(e && e.name === 'NotFoundError' ? 'Não encontrei nenhuma câmara neste aparelho.' :
+      'A câmara ao vivo não abre aqui (na app Claude não funciona). Abre esta página no Chrome, ou usa Foto para filmar um vídeo.');
+    atualizaBotoes();
+    return;
+  }
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.srcObject = stream;
+  poeFonte(v); fonte = v; await v.play().catch(() => {});
+  entraSingular();
+  if (modo === 'juntar') { verTodas = vistas.length > 0; etapaJuntar(); }
+  else aviso('Move o telemóvel devagar. Toca em Congelar para parar a imagem e rodar o modelo com o dedo.');
+  ativo = true; congelado = false; atualizaBotoes();
+  ciclo();
+}
+$('ficheiro').addEventListener('change', async (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  ev.target.value = '';
+  if (!f || !precisaIA()) return;
+  paraTudo();
+  if (modo !== 'juntar') entraSingular(); else verTodas = false;
+  const url = URL.createObjectURL(f);
+  if (f.type.startsWith('video/')) {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.loop = true; v.src = url; v.dataset.url = url;
+    poeFonte(v); fonte = v; await v.play().catch(() => {});
+    if (modo !== 'juntar') aviso('A passar o vídeo a 3D. Toca em Congelar quando vires a vista que queres.');
+    ativo = true; congelado = false; atualizaBotoes();
+    ciclo();
+  } else {
+    const img = new Image();
+    img.onload = async () => {
+      poeFonte(img); fonte = img; atualizaBotoes();
+      estado('A calcular a profundidade…');
+      try {
+        const p = await processa(img, img.naturalWidth, img.naturalHeight);
+        estado(p.k.toLocaleString('pt') + ' pontos');
+        if (modo === 'juntar') etapaJuntar('Foto pronta. Se estiver bem, toca em Guardar vista.');
+        else aviso('Roda com um dedo, aproxima com dois.');
+      } catch (e) { estado('Erro na IA'); aviso(String(e.message || e)); }
+    };
+    img.src = url;
+  }
+});
+$('bPausa').addEventListener('click', () => {
+  congelado = !congelado;
+  if (fonte && fonte.tagName === 'VIDEO' && !stream) congelado ? fonte.pause() : fonte.play();
+  if (!congelado && modo === 'medir') terminaModo();
+  atualizaBotoes();
+});
+
+// ---------- Exemplo: cena desenhada com profundidade conhecida ----------
+function exemplo() {
+  const w = 252, h = 189, n = w * h, f = w * 0.866;
+  const rgba = new Uint8ClampedArray(n * 4), depth = new Float32Array(n);
+  const esf = [{ c: [-0.35, -0.25, -1.6], r: 0.25, cor: [255, 106, 77] }, { c: [0.45, -0.32, -2.2], r: 0.18, cor: [120, 200, 190] }];
+  const cx = w / 2, cy = h / 2;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let dx = (x - cx) / f, dy = -(y - cy) / f, dz = -1;
+    const L = Math.hypot(dx, dy, dz); dx /= L; dy /= L; dz /= L;
+    let t = 1e9, cor = [40, 40, 40], luz = 1;
+    const tw = -2.8 / dz;                                        // parede ao fundo
+    if (tw > 0 && tw < t) { t = tw; const px = dx * t, py = dy * t; cor = ((Math.floor(px * 4) + Math.floor(py * 4)) & 1) ? [226, 218, 200] : [206, 196, 176]; }
+    if (dy < 0) { const tf = -0.5 / dy; if (tf < t) { t = tf; const px = dx * t, pz = dz * t; cor = (Math.floor(px * 3) + Math.floor(pz * 3)) & 1 ? [150, 100, 60] : [120, 78, 45]; } }
+    for (const s of esf) {
+      const ox = -s.c[0], oy = -s.c[1], oz = -s.c[2];
+      const b = ox * dx + oy * dy + oz * dz, c = ox * ox + oy * oy + oz * oz - s.r * s.r, D = b * b - c;
+      if (D > 0) { const ts = -b - Math.sqrt(D); if (ts > 0 && ts < t) { t = ts; const nx = (dx * t - s.c[0]) / s.r, ny = (dy * t - s.c[1]) / s.r, nz = (dz * t - s.c[2]) / s.r; luz = Math.max(0.25, nx * -0.4 + ny * 0.7 + nz * 0.6); cor = s.cor; } }
+    }
+    const i = y * w + x;
+    rgba[i * 4] = cor[0] * luz; rgba[i * 4 + 1] = cor[1] * luz; rgba[i * 4 + 2] = cor[2] * luz; rgba[i * 4 + 3] = 255;
+    depth[i] = 1 / (-dz * t);                                     // como a IA: maior = mais perto
+  }
+  return { rgba, depth, w, h };
+}
+$('bExemplo').addEventListener('click', () => {
+  paraTudo(); fechaMais();
+  if (modo !== 'juntar') entraSingular(); else verTodas = false;
+  const d = exemplo();
+  const c = document.createElement('canvas'); c.width = d.w; c.height = d.h;
+  c.getContext('2d').putImageData(new ImageData(d.rgba, d.w, d.h), 0, 0);
+  poeFonte(c); fonte = null; $('fps').textContent = 'exemplo desenhado';
+  copiaTextura(c, d.w, d.h);
+  const p = constroi(d);
+  estado(p.k.toLocaleString('pt') + ' pontos (exemplo)');
+  if (modo === 'juntar') etapaJuntar(); else aviso('Cena de exemplo, desenhada aqui, para experimentares o 3D. Roda com um dedo.');
+});
+for (const id of ['rPasso', 'rAresta', 'rSuave']) $(id).addEventListener('change', () => {
+  if (ultimo && (!ativo || congelado)) { const q = ultimo; const p = constroi(q, q.escala); estado(p.k.toLocaleString('pt') + ' pontos'); }
+});
+
+// ---------- Exportar: ZIP com GLB (superfície com a foto + nuvem) e PLY ----------
+function ply(pos, col, faces) {
+  const k = pos.length / 3, nf = faces ? faces.length / 3 : 0;
+  const cab = 'ply\nformat binary_little_endian 1.0\ncomment Scanner 3D\nelement vertex ' + k +
+    '\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\n' +
+    (faces ? 'element face ' + nf + '\nproperty list uchar int vertex_indices\n' : '') + 'end_header\n';
+  const hb = new TextEncoder().encode(cab);
+  const out = new ArrayBuffer(hb.length + k * 15 + nf * 13);
+  const u8 = new Uint8Array(out), dv = new DataView(out);
+  u8.set(hb); let o = hb.length;
+  for (let i = 0; i < k; i++) {
+    dv.setFloat32(o, pos[i * 3], true); dv.setFloat32(o + 4, pos[i * 3 + 1], true); dv.setFloat32(o + 8, pos[i * 3 + 2], true);
+    u8[o + 12] = col[i * 4]; u8[o + 13] = col[i * 4 + 1]; u8[o + 14] = col[i * 4 + 2];
+    o += 15;
+  }
+  for (let i = 0; i < nf; i++) { u8[o] = 3; dv.setInt32(o + 1, faces[i * 3], true); dv.setInt32(o + 5, faces[i * 3 + 1], true); dv.setInt32(o + 9, faces[i * 3 + 2], true); o += 13; }
+  return u8;
+}
+function glb(sups, nuvemPos, nuvemCor) {
+  const bins = [], bvs = [], acc = [], meshes = [], nodes = [], mats = [], texs = [], imgs = [];
+  let off = 0;
+  const vista = (arr, alvo) => {
+    const u8 = arr instanceof Uint8Array ? arr : new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+    const pad = (4 - off % 4) % 4; if (pad) { bins.push(new Uint8Array(pad)); off += pad; }
+    const bv = { buffer: 0, byteOffset: off, byteLength: u8.length }; if (alvo) bv.target = alvo;
+    bins.push(u8); off += u8.length; bvs.push(bv); return bvs.length - 1;
+  };
+  const acs = (bv, type, componentType, count, extra) => { acc.push(Object.assign({ bufferView: bv, componentType, count, type }, extra || {})); return acc.length - 1; };
+  const limites = p => { const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < p.length; i++) { const c = i % 3; if (p[i] < mn[c]) mn[c] = p[i]; if (p[i] > mx[c]) mx[c] = p[i]; } return { min: mn, max: mx }; };
+  sups.forEach((s, i) => {
+    if (!s.idx.length) return;
+    const pa = acs(vista(s.pos, 34962), 'VEC3', 5126, s.pos.length / 3, limites(s.pos));
+    const ua = acs(vista(s.uv, 34962), 'VEC2', 5126, s.uv.length / 2);
+    const ia = acs(vista(s.idx, 34963), 'SCALAR', 5125, s.idx.length);
+    imgs.push({ bufferView: vista(s.jpg), mimeType: 'image/jpeg' });
+    texs.push({ source: imgs.length - 1, sampler: 0 });
+    mats.push({ name: 'Foto ' + (i + 1), pbrMetallicRoughness: { baseColorTexture: { index: texs.length - 1 }, metallicFactor: 0, roughnessFactor: 1 }, doubleSided: true, extensions: { KHR_materials_unlit: {} } });
+    meshes.push({ name: 'Superficie ' + (i + 1), primitives: [{ attributes: { POSITION: pa, TEXCOORD_0: ua }, indices: ia, material: mats.length - 1 }] });
+    nodes.push({ name: 'Superficie ' + (i + 1), mesh: meshes.length - 1 });
+  });
+  if (nuvemPos && nuvemPos.length) {
+    const pa = acs(vista(nuvemPos, 34962), 'VEC3', 5126, nuvemPos.length / 3, limites(nuvemPos));
+    const ca = acs(vista(nuvemCor, 34962), 'VEC4', 5121, nuvemPos.length / 3, { normalized: true });
+    meshes.push({ name: 'Nuvem de pontos', primitives: [{ attributes: { POSITION: pa, COLOR_0: ca }, mode: 0 }] });
+    nodes.push({ name: 'Nuvem de pontos', mesh: meshes.length - 1 });
+  }
+  const padF = (4 - off % 4) % 4; if (padF) { bins.push(new Uint8Array(padF)); off += padF; }
+  const json = { asset: { version: '2.0', generator: 'Scanner 3D' }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes, accessors: acc, bufferViews: bvs, buffers: [{ byteLength: off }] };
+  if (mats.length) Object.assign(json, { materials: mats, textures: texs, images: imgs, samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }], extensionsUsed: ['KHR_materials_unlit'] });
+  let js = new TextEncoder().encode(JSON.stringify(json));
+  const pj = (4 - js.length % 4) % 4; if (pj) { const t = new Uint8Array(js.length + pj); t.set(js); t.fill(32, js.length); js = t; }
+  const total = 12 + 8 + js.length + 8 + off, out = new Uint8Array(total), dv = new DataView(out.buffer);
+  dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, total, true);
+  dv.setUint32(12, js.length, true); dv.setUint32(16, 0x4E4F534A, true); out.set(js, 20);
+  let o = 20 + js.length; dv.setUint32(o, off, true); dv.setUint32(o + 4, 0x004E4942, true); o += 8;
+  for (const b of bins) { out.set(b, o); o += b.length; }
+  return out;
+}
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zip(ficheiros) {
+  const partes = [], centro = []; let pos = 0;
+  for (const f of ficheiros) {
+    const nome = new TextEncoder().encode(f.nome), crc = crc32(f.dados), n = f.dados.length;
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint32(14, crc, true); lh.setUint32(18, n, true); lh.setUint32(22, n, true); lh.setUint16(26, nome.length, true);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint32(16, crc, true); ch.setUint32(20, n, true); ch.setUint32(24, n, true); ch.setUint16(28, nome.length, true); ch.setUint32(42, pos, true);
+    partes.push(new Uint8Array(lh.buffer), nome, f.dados); centro.push(new Uint8Array(ch.buffer), nome);
+    pos += 30 + nome.length + n;
+  }
+  const tam = centro.reduce((s, b) => s + b.length, 0);
+  const fim = new DataView(new ArrayBuffer(22));
+  fim.setUint32(0, 0x06054b50, true); fim.setUint16(8, ficheiros.length, true); fim.setUint16(10, ficheiros.length, true); fim.setUint32(12, tam, true); fim.setUint32(16, pos, true);
+  return new Blob([...partes, ...centro, new Uint8Array(fim.buffer)]);
+}
+async function jpeg(cv) {
+  const b = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
+  return new Uint8Array(await b.arrayBuffer());
+}
+async function ficheirosExport() {
+  const todas = verTodas && vistas.length;
+  const fontes = todas ? vistas.map(v => ({ p: v.p, T: v.T, cv: v.cv })) : [{ p: ultimo, T: identidade(), cv: texCv }];
+  const e = (todas ? juntas.escala : ultimo.escala) || 1;
+  const sups = [], pos = [], cor = [];
+  let sup1 = null;
+  for (const f of fontes) {
+    const T = compoe({ s: e, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] }, f.T), m = malhaDados(f.p);
+    for (let i = 0; i < m.pos.length; i += 3) m.pos.set(aplica(T, m.pos[i], m.pos[i + 1], m.pos[i + 2]), i);
+    sups.push(Object.assign(m, { jpg: await jpeg(f.cv) }));
+    if (!sup1) sup1 = m;
+    for (let i = 0; i < f.p.k; i++) {
+      const s = i * 6; pos.push(...aplica(T, f.p.dados[s], f.p.dados[s + 1], f.p.dados[s + 2]));
+      cor.push(Math.round(f.p.dados[s + 3] * 255), Math.round(f.p.dados[s + 4] * 255), Math.round(f.p.dados[s + 5] * 255), 255);
+    }
+  }
+  const P = Float32Array.from(pos), C = Uint8Array.from(cor);
+  const lista = [{ nome: 'modelo.glb', dados: glb(sups, P, C) }, { nome: 'nuvem-pontos.ply', dados: ply(P, C, null) }];
+  if (!todas) {
+    const c1 = new Uint8Array(ultimo.k * 4); for (let i = 0; i < ultimo.k; i++) { c1[i * 4] = C[i * 4]; c1[i * 4 + 1] = C[i * 4 + 1]; c1[i * 4 + 2] = C[i * 4 + 2]; }
+    lista.push({ nome: 'superficie.ply', dados: ply(sup1.pos, c1, sup1.idx) });
+  }
+  const unid = todas && juntas.ar ? 'metros (posições dos sensores AR do telemóvel)' : (todas ? juntas.escala : ultimo.escala) ? 'metros (escala acertada na página)' : 'sem escala: as medidas são relativas, não são metros';
+  lista.push({ nome: 'LEIA-ME.txt', dados: new TextEncoder().encode('Scanner 3D\r\n\r\nUnidades: ' + unid + '.\r\nVistas juntas: ' + (todas ? vistas.length : 1) + '.\r\n\r\nmodelo.glb: superficie com a foto e nuvem de pontos. No Blender: Ficheiro > Importar > glTF 2.0.\r\nnuvem-pontos.ply: so os pontos, com cor. No Blender: Ficheiro > Importar > Stanford PLY.\r\n' + (todas ? '' : 'superficie.ply: a superficie com cor nos vertices.\r\n') + '\r\nA profundidade vem de uma IA e e aproximada.\r\n') });
+  return lista;
+}
+const descargas = window.claude && window.claude.use ? window.claude.use('downloads') : Promise.resolve(null);
+$('bExportar').addEventListener('click', async () => {
+  if (!(verTodas && vistas.length) && !(ultimo && ultimo.k)) return;
+  const dl = await descargas;
+  const foraDoClaude = window.self === window.top;
+  if (!dl && !foraDoClaude) { aviso('Não dá para gravar ficheiros nesta vista. Abre a página no claude.ai num browser.'); return; }
+  let dados;
+  try { estado('A preparar o ficheiro…'); dados = zip(await ficheirosExport()); }
+  catch (e) { estado('Erro ao exportar'); aviso(String(e.message || e)); return; }
+  const agora = new Date(), p2 = v => String(v).padStart(2, '0');
+  const nome = 'scanner-3d-' + agora.getFullYear() + p2(agora.getMonth() + 1) + p2(agora.getDate()) + '-' + p2(agora.getHours()) + p2(agora.getMinutes()) + '.zip';
+  if (!dl) {
+    const a = document.createElement('a'), u = URL.createObjectURL(dados);
+    a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+    estado('Gravado'); aviso('Ficheiro descarregado. No Blender: Ficheiro > Importar > glTF 2.0, com o modelo.glb do ZIP.'); return;
+  }
+  try { await dl.save({ filename: nome, data: dados }); estado('Gravado'); aviso('Gravado. No Blender: Ficheiro > Importar > glTF 2.0, com o modelo.glb do ZIP.'); }
+  catch (e) {
+    const c = e && e.code;
+    estado('Não gravado');
+    aviso(c === 'declined' ? 'Gravação cancelada.' : c === 'host_unavailable' ? 'Esta app não grava ficheiros. Abre a página num browser para exportar.' : c === 'rate_limited' ? 'Já há um pedido aberto. Tenta daqui a pouco.' : 'Não consegui gravar o ficheiro aqui.');
+  }
+});
+
+
+// ---------- Primeira utilização, dicas e Mais opções ----------
+function mostraCartao(id, sim) {
+  $(id).hidden = !sim;
+  $('veu').hidden = $('boas').hidden && $('dicas').hidden;
+}
+function mostraBoas(sim) { mostraCartao('boas', sim); }
+function depoisDeCarregarIA() {
+  mostraBoas(false);
+  if (!guarda.le('dicasVistas')) mostraCartao('dicas', true);
+}
+$('bVerExemplo').addEventListener('click', e => { e.preventDefault(); mostraBoas(false); aviso('Quando quiseres usar a câmara, toca em Câmara e eu explico como pôr a IA.'); });
+$('bPercebi').addEventListener('click', () => { guarda.poe('dicasVistas', '1'); mostraCartao('dicas', false); });
+$('bDicas').addEventListener('click', () => { fechaMais(); mostraCartao('dicas', true); });
+$('veu').addEventListener('click', () => { if (!$('dicas').hidden) $('bPercebi').click(); else if (sessao || !semModelo) mostraBoas(false); });
+function fechaMais() { $('mais').hidden = true; }
+$('bMais').addEventListener('click', () => { $('mais').hidden = false; mostraInfoIA(); });
+$('bFechaMais').addEventListener('click', fechaMais);
+addEventListener('keydown', e => { if (e.key === 'Escape') { fechaMais(); if (!$('dicas').hidden) $('bPercebi').click(); } });
+addEventListener('resize', () => atualizaBotoes());
+
+// ---------- Arranque ----------
+(async () => {
+  try { await carregaBlood(); }
+  catch (e) { estado('Erro ao carregar o módulo Blood'); aviso(String(e.message || e)); return; }
+  $('bExemplo').click();
+  let nomes = [], nome = null;
+  try {
+    await preparaProc();
+    nomes = await bdChaves(); nome = nomes.length ? escolheModelo(nomes) : null;
+    await carregaORT(nome && usarGPU(nome) ? 'gpu' : 'cpu');
+  } catch (e) { estado('A IA não arrancou'); aviso(String(e.message || e)); return; }
+  try {
+    const nota = await carregaModelo(nomes, nome);
+    if (semModelo) { estado('Falta a IA'); mostraBoas(true); }
+    else { estado('IA pronta · ' + motor); if (nota) aviso(nota); if (!guarda.le('dicasVistas')) mostraCartao('dicas', true); }
+  } catch (e) { estado('A IA não arrancou'); aviso(String(e.message || e)); $('barra').style.display = 'none'; }
+})();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input[type=range]').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
