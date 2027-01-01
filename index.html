@@ -165,7 +165,7 @@ button:focus-visible,nav label:focus-within,input:focus-visible,select:focus-vis
     <div class="acoes" style="margin-top:0">
       <button id="bExemplo">Ver o exemplo</button>
       <button id="bTodas" hidden>Ver só a vista atual</button>
-      <button id="bFundir" hidden>Juntar numa só superfície</button>
+      <button id="bFundir" hidden>Afinar e juntar numa só superfície</button>
       <button id="bLimpar" hidden>Apagar vistas juntas</button>
       <button id="bMostraMarco">Mostrar o marcador</button>
       <button id="bCamaraNormal">Câmara ao vivo, sem guardar</button>
@@ -965,7 +965,7 @@ function concluiJuntar(calado) {
   atualizaBotoes();
 }
 $('bJuntar').addEventListener('click', () => { if (modo === 'juntar') concluiJuntar(); else comecaJuntar(); });
-$('bFundir').addEventListener('click', async () => { fechaMais(); verTodas = true; const tri = await fundeEMostra(); estado(tri ? 'Superfície junta · ' + Math.round(tri).toLocaleString('pt') + ' triângulos' : 'Não consegui juntar as vistas'); aviso(tri ? 'Juntei as ' + vistas.length + ' vistas numa só superfície. Toca em Pontos para ver as vistas separadas.' : 'As vistas não chegam para uma superfície.'); });
+$('bFundir').addEventListener('click', async () => { fechaMais(); verTodas = true; await afinaEMostra(); const tri = await fundeEMostra(); estado(tri ? 'Superfície junta · ' + Math.round(tri).toLocaleString('pt') + ' triângulos' : 'Não consegui juntar as vistas'); aviso(tri ? 'Juntei as ' + vistas.length + ' vistas numa só superfície. Toca em Pontos para ver as vistas separadas.' : 'As vistas não chegam para uma superfície.'); });
 $('bLimpar').addEventListener('click', () => {
   tiraFusao();
   while (vistas.length) tiraObjetosVista(vistas.pop());
@@ -1113,6 +1113,7 @@ async function fimAR() {
     ctrl.target.copy(c); cam.position.set(c.x, c.y + diag * 0.3, c.z + diag * 0.9); ctrl.update();
     grelha.position.set(c.x, b.min.y, c.z);
     verTodas = true; atualizaBotoes();
+    await afinaEMostra();
     const tri = await fundeEMostra();
     const pts = vistas.reduce((s, v) => s + v.p.k, 0), m = x => x.toLocaleString('pt', { maximumFractionDigits: 1 });
     estado('Scan pronto · ' + pts.toLocaleString('pt') + ' pontos');
@@ -1600,7 +1601,7 @@ function matrizCamara(R, t) {
 }
 
 // ---------- Scan com a câmara normal: marcador, giroscópio e captura automática ----------
-const VERSAO = '12';
+const VERSAO = '13';
 const VERSAO_DATA = '1 jan 2027';
 const MAXCAM = 40;
 const diag = { versao: VERSAO, inicio: new Date().toISOString(), ua: navigator.userAgent, ecra: [screen.width, screen.height, devicePixelRatio], ar: null, arErro: null, eventos: [] };
@@ -1954,6 +1955,7 @@ async function fimCamScan() {
   ctrl.target.copy(c); cam.position.set(c.x, c.y + diagn * 0.4, c.z + diagn * 0.9); ctrl.update();
   grelha.position.set(c.x, b.min.y, c.z);
   verTodas = true; atualizaBotoes();
+  await afinaEMostra();
   const tri = await fundeEMostra();
   const pts = vistas.reduce((s, v) => s + v.p.k, 0), m = x => x.toLocaleString('pt', { maximumFractionDigits: 2 });
   estado('Scan pronto · ' + pts.toLocaleString('pt') + ' pontos');
@@ -2133,6 +2135,113 @@ async function fundeEMostra() {          // chamada no fim do scan; devolve o n�
   if (!m || m.idx.length < 30) { tiraFusao(); return 0; }
   criaFusao(m); verSup = true; atualizaBotoes();
   return m.idx.length / 3;
+}
+
+// ---------- Fase 4: afinar o encaixe de todas as vistas entre si (ponto-a-plano, no fim do scan) ----------
+// Cada vista é comparada com as outras: para cada ponto, o ponto mais perto das outras vistas e o plano da superfície ali.
+// Resolve-se a pequena rotação e translação que encosta a vista a esses planos. Repete-se algumas voltas e só fica se o todo melhorar.
+function amostraComNormais(v, n) {
+  const p = v.p, d = p.dados, out = [], passo = Math.max(1, Math.floor(Math.sqrt(p.gw * p.gh / n)));
+  const mundo = i => v.cam ? [d[i * 6], d[i * 6 + 1], d[i * 6 + 2]] : aplica(v.T, d[i * 6], d[i * 6 + 1], d[i * 6 + 2]);
+  for (let j = 0; j + 1 < p.gh; j += passo) for (let i = 0; i + 1 < p.gw; i += passo) {
+    const a = p.grelha[j * p.gw + i], b = p.grelha[j * p.gw + i + 1], c = p.grelha[(j + 1) * p.gw + i];
+    if (a < 0 || b < 0 || c < 0) continue;
+    const A = mundo(a), B = mundo(b), C = mundo(c), u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+    const nx = u[1] * w[2] - u[2] * w[1], ny = u[2] * w[0] - u[0] * w[2], nz = u[0] * w[1] - u[1] * w[0], L = Math.hypot(nx, ny, nz);
+    if (L < 1e-12) continue;
+    out.push(A[0], A[1], A[2], nx / L, ny / L, nz / L);
+  }
+  return Float32Array.from(out);
+}
+class GradeV {                  // grelha espacial com a vista de cada ponto, para procurar o mais perto noutra vista
+  constructor(pts, vis, c) { this.p = pts; this.v = vis; this.c = c; this.m = new Map(); for (let i = 0; i < vis.length; i++) { const k = this.k(Math.floor(pts[i * 6] / c), Math.floor(pts[i * 6 + 1] / c), Math.floor(pts[i * 6 + 2] / c)); let l = this.m.get(k); if (!l) this.m.set(k, l = []); l.push(i); } }
+  k(x, y, z) { return (x + 1048576) * 4398046511104 + (y + 1048576) * 2097152 + (z + 1048576); }
+  perto(x, y, z, fora) {
+    const c = this.c, ix = Math.floor(x / c), iy = Math.floor(y / c), iz = Math.floor(z / c), p = this.p; let best = -1, bd = Infinity;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let e = -1; e <= 1; e++) {
+      const l = this.m.get(this.k(ix + a, iy + b, iz + e)); if (!l) continue;
+      for (const i of l) { if (this.v[i] === fora) continue; const dx = p[i * 6] - x, dy = p[i * 6 + 1] - y, dz = p[i * 6 + 2] - z, q = dx * dx + dy * dy + dz * dz; if (q < bd) { bd = q; best = i; } }
+    }
+    return [best, bd];
+  }
+}
+function resolve6(N) {             // eliminação de Gauss num sistema 6x7
+  for (let c = 0; c < 6; c++) { let p = c; for (let r = c + 1; r < 6; r++) if (Math.abs(N[r][c]) > Math.abs(N[p][c])) p = r; [N[c], N[p]] = [N[p], N[c]]; if (Math.abs(N[c][c]) < 1e-15) return null; for (let r = 0; r < 6; r++) if (r !== c) { const q = N[r][c] / N[c][c]; for (let j = c; j < 7; j++) N[r][j] -= q * N[c][j]; } }
+  return N.map((r, i) => r[6] / r[i]);
+}
+function afinaVistas(lista, opc) {
+  opc = opc || {};
+  const nV = lista.length; if (nV < 3) return null;
+  const amos = lista.map(v => amostraComNormais(v, 700));
+  const escala = juntas.ar || juntas.marco ? 1 : (() => { const a = amostraMundo(); return diagonal(a); })();
+  const lim = (juntas.ar || juntas.marco) ? 0.02 : escala * 0.02, celula = lim / 2;
+  const maxT = (juntas.ar || juntas.marco) ? 0.03 : escala * 0.03, maxA = 5 * Math.PI / 180;
+  const corr = lista.map(() => ({ s: 1, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] }));   // correção acumulada de cada vista
+  const mesa = !!juntas.marco;
+  const junta = () => {             // todas as amostras, já com as correções
+    let tot = 0; for (const a of amos) tot += a.length; const P = new Float32Array(tot), V = new Int32Array(tot / 6); let o = 0;
+    amos.forEach((a, k) => { const T = corr[k]; for (let i = 0; i < a.length; i += 6) { const q = aplica(T, a[i], a[i + 1], a[i + 2]), n = aplica({ s: 1, R: T.R, t: [0, 0, 0] }, a[i + 3], a[i + 4], a[i + 5]); P[o] = q[0]; P[o + 1] = q[1]; P[o + 2] = q[2]; P[o + 3] = n[0]; P[o + 4] = n[1]; P[o + 5] = n[2]; V[o / 6] = k; o += 6; } });
+    return new GradeV(P, V, celula);
+  };
+  const medida = g => {             // distância ponto-a-plano mediana entre vistas
+    const ds = [];
+    for (let i = 0; i < g.v.length; i += 3) { const [b, dd] = g.perto(g.p[i * 6], g.p[i * 6 + 1], g.p[i * 6 + 2], g.v[i]); if (b < 0 || dd > lim * lim) continue; ds.push(Math.abs((g.p[i * 6] - g.p[b * 6]) * g.p[b * 6 + 3] + (g.p[i * 6 + 1] - g.p[b * 6 + 1]) * g.p[b * 6 + 4] + (g.p[i * 6 + 2] - g.p[b * 6 + 2]) * g.p[b * 6 + 5])); }
+    ds.sort((a, b) => a - b); return ds.length ? ds[ds.length >> 1] : Infinity;
+  };
+  let g = junta(); const antes = medida(g);
+  for (let volta = 0; volta < (opc.voltas || 3); volta++) {
+    const novas = corr.map((T, k) => {
+      const a = amos[k]; let Tk = T;
+      for (let it = 0; it < 5; it++) {
+        const N = Array.from({ length: 6 }, () => new Array(7).fill(0)); let n = 0; const res = [];
+        for (let i = 0; i < a.length; i += 6) {
+          const s = aplica(Tk, a[i], a[i + 1], a[i + 2]);
+          if (mesa && s[1] < 0.012 && (i / 6) % 5) continue;          // a mesa lisa só ajuda na altura: fica uma parte dela
+          const [b, dd] = g.perto(s[0], s[1], s[2], k); if (b < 0 || dd > lim * lim) continue;
+          const nx = g.p[b * 6 + 3], ny = g.p[b * 6 + 4], nz = g.p[b * 6 + 5];
+          const r = (s[0] - g.p[b * 6]) * nx + (s[1] - g.p[b * 6 + 1]) * ny + (s[2] - g.p[b * 6 + 2]) * nz;
+          res.push(Math.abs(r));
+          const J = [s[1] * nz - s[2] * ny, s[2] * nx - s[0] * nz, s[0] * ny - s[1] * nx, nx, ny, nz];
+          const wgt = 1 / (1 + (r / (lim * 0.25)) ** 2);             // pesa menos os pares longe (robusto)
+          for (let p = 0; p < 6; p++) { N[p][6] -= wgt * J[p] * r; for (let q = 0; q < 6; q++) N[p][q] += wgt * J[p] * J[q]; }
+          n++;
+        }
+        if (n < 60) break;
+        for (let p = 0; p < 6; p++) N[p][p] += 1e-6 * n;
+        const x = resolve6(N); if (!x) break;
+        const dR = rodrigues([x[0], x[1], x[2]]);
+        Tk = compoe({ s: 1, R: dR, t: [x[3], x[4], x[5]] }, Tk);
+        if (Math.hypot(x[0], x[1], x[2]) < 1e-5 && Math.hypot(x[3], x[4], x[5]) < 1e-5) break;
+      }
+      // limita a correção total desta vista
+      const ang = angulo(Tk.R, [1, 0, 0, 0, 1, 0, 0, 0, 1]) * Math.PI / 180, tr = Math.hypot(...Tk.t);
+      return ang > maxA || tr > maxT ? T : Tk;
+    });
+    // com o marcador, o mundo não deve andar: tira a deslocação média de todas
+    if (juntas.marco || juntas.ar) { const m = [0, 0, 0]; for (const T of novas) for (let c = 0; c < 3; c++) m[c] += T.t[c] / novas.length; for (const T of novas) for (let c = 0; c < 3; c++) T.t[c] -= m[c]; }
+    for (let k = 0; k < nV; k++) corr[k] = novas[k];
+    g = junta();
+  }
+  const depois = medida(g);
+  return { antes, depois, corr, melhor: depois < antes * 0.95 };
+}
+function aplicaCorrecoes(lista, corr) {
+  lista.forEach((v, k) => {
+    const C = corr[k];
+    if (v.cam) { aplicaAosPontos(C, v.p); v.cam = aplica(C, v.cam[0], v.cam[1], v.cam[2]); v.amostra = amostra(v.p, 2000); }
+    else v.T = compoe(C, v.T);
+    const mat0 = v.pts && v.pts.material;
+    tiraObjetosVista(v); criaObjetosVista(v); if (mat0) v.pts.material = mat0;
+  });
+}
+async function afinaEMostra() {
+  if (vistas.length < 3) return null;
+  estado('A afinar o encaixe das vistas…'); await espera(60);
+  const t0 = performance.now(); let r = null;
+  try { r = afinaVistas(vistas); } catch (e) { regista('afinaErro', { m: String(e && e.message || e) }); }
+  if (r) regista('afinaTudo', { ms: Math.round(performance.now() - t0), antes: +(r.antes * 1000).toFixed(2), depois: +(r.depois * 1000).toFixed(2), ficou: r.melhor });
+  if (r && r.melhor) { aplicaCorrecoes(vistas, r.corr); atualizaBotoes(); }
+  return r;
 }
 
 // ---------- Fontes de imagem ----------
