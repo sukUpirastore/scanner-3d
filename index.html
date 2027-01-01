@@ -181,7 +181,7 @@ button:focus-visible,nav label:focus-within,input:focus-visible,select:focus-vis
   <div id="arBaixo">
     <div id="arMsg" aria-live="polite"></div>
     <div id="arConta">0 vistas</div>
-    <div class="acoes"><button id="arPausa" hidden>Pausa</button><button id="arDesfazer" hidden disabled>Desfazer</button><button id="arSair" class="prim">Concluir</button></div>
+    <div class="acoes"><button id="arPausa" hidden>Pausa</button><button id="arSair" class="prim">Concluir</button></div>
   </div>
 </div>
 <div id="folha">
@@ -793,7 +793,7 @@ function vetorProprio4(A) {       // Jacobi: vetor próprio do maior valor próp
   let m = 0; for (let i = 1; i < 4; i++) if (a[i][i] > a[m][m]) m = i;
   return [V[0][m], V[1][m], V[2][m], V[3][m]];
 }
-function semelhanca(src, dst, ia, ib) {   // método de Horn/Umeyama: rotação, escala e translação
+function semelhanca(src, dst, ia, ib, rigido) {   // método de Horn/Umeyama: rotação, escala (exceto se rígido) e translação
   const n = ia.length; if (n < 6) return null;
   const mx = [0, 0, 0], my = [0, 0, 0];
   for (let k = 0; k < n; k++) for (let c = 0; c < 3; c++) { mx[c] += src[ia[k] * 3 + c]; my[c] += dst[ib[k] * 3 + c]; }
@@ -817,12 +817,12 @@ function semelhanca(src, dst, ia, ib) {   // método de Horn/Umeyama: rotação,
     2 * (i * k - w * j), 2 * (j * k + w * i), w * w - i * i - j * j + k * k];
   let num = 0;
   for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) num += R[a * 3 + b] * S[b * 3 + a];
-  const s = num / vx;
+  const s = rigido ? 1 : num / vx;
   if (!(s > 0)) return null;
   const rm = aplica({ s, R, t: [0, 0, 0] }, mx[0], mx[1], mx[2]);
   return { s, R, t: [my[0] - rm[0], my[1] - rm[1], my[2] - rm[2]] };
 }
-function icp(src, dst, T0, iters) {
+function icp(src, dst, T0, iters, rigido) {
   const diag = diagonal(dst), pg = Math.max(1, Math.floor(dst.length / 3 / 4000)), dg = pg > 1 ? dst.filter((_, i) => Math.floor(i / 3) % pg === 0) : dst;
   const gs = [new Grade(dg, diag * 0.05), new Grade(dst, diag * 0.012)];
   let T = T0;
@@ -841,7 +841,7 @@ function icp(src, dst, T0, iters) {
   };
   for (let it = 0; it < iters; it++) {
     const g = gs[it < iters / 2 ? 0 : 1], e = emparelha(g, T);
-    const Tn = semelhanca(src, g.p, e.ia, e.ib);
+    const Tn = semelhanca(src, g.p, e.ia, e.ib, rigido);
     if (!Tn) break;
     const mud = Math.abs(Tn.s - T.s) + Math.hypot(Tn.t[0] - T.t[0], Tn.t[1] - T.t[1], Tn.t[2] - T.t[2]) / diag + Tn.R.reduce((s, v, i) => s + Math.abs(v - T.R[i]), 0);
     T = Tn;
@@ -954,7 +954,7 @@ const ENDERECO_PROPRIO = 'https://sukupirastore.github.io/scanner-3d/';
 const MAXAR = 45;
 let xrSessao = null, xrBinding = null, xrHit = null, xrOcupado = false, xrHitPose = null;
 const arTem = { prof: false, cam: false, hit: false };
-const scan = { modo: 'objeto', cima: false, baixo: false, estado: '', quadros: 0, viuChao: false, ant: null, vel: 0, velAng: 0, ult: null, ultT: 0, setores: new Set(), soma: [0, 0, 0], n: 0, aviso: '', avisoT: 0, profMed: 0 };
+const scan = { corr: null, verificar: false, reset: false, ultBom: null, refXR: null, modo: 'objeto', cima: false, baixo: false, estado: '', quadros: 0, viuChao: false, ant: null, vel: 0, velAng: 0, ult: null, ultT: 0, setores: new Set(), soma: [0, 0, 0], n: 0, aviso: '', avisoT: 0, profMed: 0 };
 const matAR = new THREE.PointsMaterial({ color: 0x00e6ff, size: 0.007, sizeAttenuation: true, transparent: true, opacity: 0.75, depthWrite: false });
 const veuAR = new THREE.Mesh(new THREE.SphereGeometry(30, 24, 16), new THREE.MeshBasicMaterial({ color: 0x030612, transparent: true, opacity: 0.28, side: THREE.BackSide, depthWrite: false, depthTest: false }));
 veuAR.renderOrder = -5; veuAR.visible = false; veuAR.frustumCulled = false; cena.add(veuAR);
@@ -986,9 +986,12 @@ async function comecaAR(modoScan) {
   scan.modo = modoScan === 'divisao' ? 'divisao' : 'objeto';
   fechaGuia(); fechaMais();
   if (!navigator.xr) { explicaSemAR('Este browser não tem WebXR.'); return; }
-  if (vistas.length && !juntas.ar) {
-    guia('Scanear', 'As vistas que já juntaste com a câmara normal não têm posição real e não se misturam com o scan. Queres apagá-las e começar um scan novo?', {
-      acoes: [{ t: 'Apagar e scanear', prim: true, f: () => { while (vistas.length) tiraObjetosVista(vistas.pop()); juntas.escala = null; juntas.ar = false; verTodas = false; atualizaBotoes(); comecaAR(scan.modo); } }, { t: 'Cancelar', f: fechaGuia }]
+  if (vistas.length) {
+    const apaga = () => { while (vistas.length) tiraObjetosVista(vistas.pop()); juntas.escala = null; juntas.ar = false; verTodas = false; atualizaBotoes(); comecaAR(scan.modo); };
+    guia('Scanear', juntas.ar
+      ? 'Já tens um scan. Um scan novo começa do zero, porque o telemóvel não se lembra de onde estava o anterior. Se o quiseres guardar, toca primeiro em Guardar.'
+      : 'As vistas que juntaste com a câmara normal não têm posição real e não se misturam com o scan. Queres apagá-las e começar um scan novo?', {
+      acoes: [{ t: 'Começar um novo', prim: true, f: apaga }].concat(juntas.ar ? [{ t: 'Guardar o anterior', f: () => { fechaGuia(); $('bExportar').click(); } }] : []).concat([{ t: 'Cancelar', f: fechaGuia }])
     });
     return;
   }
@@ -1019,10 +1022,13 @@ async function comecaAR(modoScan) {
   for (const v of vistas) v.pts.material = matAR;
   juntas.ar = true; juntas.escala = 1; verTodas = true; atualizaBotoes();
   Object.assign(scan, { estado: 'inicio', quadros: 0, viuChao: false, ant: null, vel: 0, velAng: 0, ult: null, ultT: 0, aviso: '', avisoT: 0 });
-  if (!vistas.length) { scan.setores = new Set(); scan.soma = [0, 0, 0]; scan.n = 0; scan.cima = false; scan.baixo = false; }
+  scan.setores = new Set(); scan.soma = [0, 0, 0]; scan.n = 0; scan.cima = false; scan.baixo = false;
+  scan.corr = identidade(); scan.verificar = false; scan.reset = false; scan.ultBom = null;
+  scan.refXR = rend.xr.getReferenceSpace();
+  if (scan.refXR && scan.refXR.addEventListener) scan.refXR.addEventListener('reset', () => { scan.reset = true; scan.verificar = true; });
   $('arInfo').textContent = 'Profundidade do telemóvel: ' + (arTem.prof ? 'sim' : 'não, uso a IA') + ' · Cores: ' + (arTem.cam ? 'sim' : 'não');
   const podeCapturar = arTem.prof || (arTem.cam && sessao && arTem.hit);
-  $('arPausa').hidden = true; $('arDesfazer').hidden = true;
+  $('arPausa').hidden = true;
   if (!podeCapturar) {
     scan.estado = 'sem';
     arDica(!arTem.prof && !arTem.cam ? 'Este telemóvel dá a posição mas não dá a profundidade nem a imagem da câmara à página, por isso não dá para scanear. Toca em Concluir.'
@@ -1099,6 +1105,34 @@ function setorRumo(M, desvio) {        // para onde aponta o telemóvel, visto d
   return ((Math.floor((a + Math.PI) / (2 * Math.PI) * 8) % 8) + 8) % 8;
 }
 const inclinacao = M => Math.asin(Math.max(-1, Math.min(1, -M[9]))) * 180 / Math.PI;   // >0 a olhar para cima
+function mul4(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return o; }
+function invRigida(m) {
+  const o = new Float32Array(16);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o[c * 4 + r] = m[r * 4 + c];
+  for (let r = 0; r < 3; r++) o[12 + r] = -(o[r] * m[12] + o[4 + r] * m[13] + o[8 + r] * m[14]);
+  o[15] = 1; return o;
+}
+function simDeM4(m) { return { s: 1, R: [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]], t: [m[12], m[13], m[14]] }; }
+function m4DeSim(T) { const R = T.R, s = T.s, m = new Float32Array(16); for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) m[c * 4 + r] = s * R[r * 3 + c]; m[12] = T.t[0]; m[13] = T.t[1]; m[14] = T.t[2]; m[15] = 1; return m; }
+function aplicaAosPontos(T, p) { const d = p.dados; for (let i = 0; i < p.k; i++) { const q = aplica(T, d[i * 6], d[i * 6 + 1], d[i * 6 + 2]); d[i * 6] = q[0]; d[i * 6 + 1] = q[1]; d[i * 6 + 2] = q[2]; } }
+// Todas as capturas passam por aqui: corrige o referencial e, depois de uma perda de posição ou de uma pausa, confirma que encaixa no que já está scaneado
+function entraCaptura(p, cv, Mraw) {
+  aplicaAosPontos(scan.corr, p);
+  const M = mul4(m4DeSim(scan.corr), Mraw);
+  if (scan.verificar && vistas.length) {
+    const r = icp(amostra(p, 1500), amostraMundo(), identidade(), 16, true);
+    if (r.junto < 0.45 || r.rms > 0.015) { avisoAR('Aponta para uma zona que já está a ciano, para eu me voltar a situar.'); return false; }
+    aplicaAosPontos(r.T, p);
+    scan.corr = compoe(r.T, scan.corr);
+    scan.verificar = false;
+    avisoAR('Voltei a situar-me. Continua devagar.');
+    juntaCapturaAR(p, cv, mul4(m4DeSim(r.T), M));
+    return true;
+  }
+  scan.verificar = false;
+  juntaCapturaAR(p, cv, M);
+  return true;
+}
 function juntaCapturaAR(p, cv, M) {
   const v = { p, T: identidade(), amostra: amostra(p, 2000), cv, ar: true };
   vistas.push(v); criaObjetosVista(v); v.pts.material = matAR;
@@ -1109,7 +1143,6 @@ function juntaCapturaAR(p, cv, M) {
     const inc = inclinacao(M);
     if (inc > 35) scan.cima = true; else if (inc < -35) scan.baixo = true; else scan.setores.add(setorRumo(M));
   } else { const s = setorDe(M[12], M[14]); if (s >= 0) scan.setores.add(s); }
-  $('arDesfazer').disabled = false;
   arAnel(); atualizaBotoes();
   if (vistas.length >= MAXAR) { scan.estado = 'pausa'; mostraPausa(); arDica('Chegaste ao máximo de ' + MAXAR + ' vistas. Toca em Concluir.'); }
 }
@@ -1137,8 +1170,7 @@ function capturaComProfundidade(view, di, img, M) {
   }
   const p = { k: dados.length / 6, dados: Float32Array.from(dados), grelha: grelhaI, gw: GW, gh: GH, passo: 1, w: GW, h: GH, escala: 1 };
   if (p.k < 50) { avisoAR('Não vejo nada aqui. Aponta para o objeto.'); return false; }
-  juntaCapturaAR(p, texturaDe(img, GW, GH), M);
-  return true;
+  return entraCaptura(p, texturaDe(img, GW, GH), M);
 }
 // Sem profundidade do telemóvel: IA na imagem da câmara + distância real ao ponto do meio (hit-test)
 async function capturaComIA(view, img, M, dist) {
@@ -1159,7 +1191,7 @@ async function capturaComIA(view, img, M, dist) {
       p.dados[o] = M[0] * x + M[4] * y + M[8] * z + M[12]; p.dados[o + 1] = M[1] * x + M[5] * y + M[9] * z + M[13]; p.dados[o + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
     }
     Object.assign(p, { w: d.w, h: d.h, escala: 1 });
-    if (xrSessao) juntaCapturaAR(p, texturaDe(img), M);
+    if (xrSessao) entraCaptura(p, texturaDe(img), M);
   } catch (e) { avisoAR('A IA falhou: ' + String(e.message || e)); }
   finally { xrOcupado = false; }
 }
@@ -1190,7 +1222,18 @@ function trataFrameXR(frame, tempo) {
   if (xrHit) { const r = frame.getHitTestResults(xrHit); xrHitPose = r.length ? r[0].getPose(ref) : null; if (xrHitPose) scan.viuChao = true; }
   const pose = frame.getViewerPose(ref);
   if (!pose || !pose.views.length) { if (scan.estado === 'scan' || scan.estado === 'inicio') arDica('Perdi a posição. Move o telemóvel devagar.'); return; }
-  const view = pose.views[0], M = view.transform.matrix;
+  const view = pose.views[0], Mraw = view.transform.matrix;
+  if (pose.emulatedPosition && scan.estado !== 'inicio') {
+    scan.verificar = true;
+    if (scan.estado === 'scan') arDica('Perdi a posição. Aponta devagar para uma zona que já está a ciano.');
+    return;
+  }
+  if (scan.reset && scan.ultBom) {       // o telemóvel recomeçou o referencial: parte do último sítio bom e confirma com o encaixe
+    scan.corr = simDeM4(mul4(scan.ultBom, invRigida(Mraw)));
+    scan.reset = false; scan.verificar = true;
+  }
+  const M = mul4(m4DeSim(scan.corr || identidade()), Mraw);
+  if (scan.estado === 'scan' || scan.estado === 'pausa') scan.ultBom = M;
   veuAR.position.set(M[12], M[13], M[14]);
   // velocidade (m/s) e rotação (graus/s) suavizadas
   if (scan.ant) {
@@ -1216,8 +1259,8 @@ function trataFrameXR(frame, tempo) {
     mudou = dist > 0.25 || Math.acos(cosA) * 180 / Math.PI > 15;
   }
   if (!mudou || agora - scan.ultT < 700) { if (agora >= scan.avisoT) arDica(dicaDeCobertura(M)); return; }
-  // captura automática
-  const Mc = Float32Array.from(M);
+  // captura automática (os pontos são feitos no referencial do telemóvel e corrigidos em entraCaptura)
+  const Mc = Float32Array.from(Mraw);
   let img = null;
   if (xrBinding && view.camera) { try { img = leCamara(view); } catch (e) { img = null; } }
   let di = null;
@@ -1239,19 +1282,12 @@ function trataFrameXR(frame, tempo) {
 function mostraPausa() {
   const p = scan.estado === 'pausa';
   $('arPausa').textContent = p ? 'Continuar' : 'Pausa';
-  $('arDesfazer').hidden = !p;
   $('arUI').classList.toggle('pausa', p);
 }
 $('arPausa').addEventListener('click', () => {
   if (scan.estado === 'scan') { scan.estado = 'pausa'; arDica('Em pausa. Toca em Continuar para seguir, ou em Concluir para ver o resultado.'); }
-  else if (scan.estado === 'pausa' && vistas.length < MAXAR) { scan.estado = 'scan'; scan.ult = null; arDica('A scanear outra vez. Anda devagar.'); }
+  else if (scan.estado === 'pausa' && vistas.length < MAXAR) { scan.estado = 'scan'; scan.ult = null; scan.verificar = true; arDica('Aponta para uma zona que já está a ciano, para eu confirmar onde estás, e continua devagar.'); }
   mostraPausa();
-});
-$('arDesfazer').addEventListener('click', () => {
-  const v = vistas.pop(); if (!v) return;
-  tiraObjetosVista(v); $('arDesfazer').disabled = !vistas.length;
-  if (!vistas.length) verTodas = false;
-  arDica('Tirei a última vista. Ficam ' + vistas.length + '.'); arAnel(); atualizaBotoes();
 });
 $('arSair').addEventListener('click', () => { if (xrSessao) xrSessao.end().catch(fimAR); else fimAR(); });
 $('bCamaraNormal').addEventListener('click', () => { fechaMais(); abreCamaraNormal(); });
