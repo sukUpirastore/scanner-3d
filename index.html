@@ -22,6 +22,20 @@ h1 span{color:var(--ciano);text-shadow:0 0 12px rgba(0,230,255,.7)}
 #estado{margin-left:auto;font-size:13px;color:var(--ink);background:var(--vidro);border:1px solid var(--linha);border-radius:999px;padding:6px 12px;backdrop-filter:blur(12px);max-width:56vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #previa{position:fixed;left:16px;top:60px;width:min(30vw,150px);border-radius:18px 18px 18px 6px;overflow:hidden;border:1px solid var(--linha);background:#000;display:none;box-shadow:0 0 24px rgba(0,230,255,.18);z-index:1}
 #previa video,#previa canvas,#previa img{display:block;width:100%;height:auto}
+#previa #marcoCv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#ecraMarco{position:fixed;inset:0;z-index:30;background:#fff;color:#111;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:18px;font:15px/1.4 Inter,system-ui,sans-serif;text-align:center}
+#ecraMarco[hidden]{display:none}
+#ecraMarco .moldura{padding:10px;border-radius:22px;border:2px solid #00b8d4;box-shadow:0 0 0 6px rgba(0,230,255,.12)}
+#ecraMarco canvas{display:block}
+#ecraMarco button{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid #9bdce6;background:#fff;color:#0b3c46;font:600 15px Inter,system-ui,sans-serif}
+#ecraMarco button.on,#ecraMarco button.prim{background:#00b8d4;border-color:#00b8d4;color:#fff}
+#ecraMarco .linha{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+#emBarra{height:26px;background:#00b8d4;border-radius:3px;margin:8px 0 0;align-self:flex-start}
+#emCalib,#emMarco{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}
+#emCalib[hidden],#emMarco[hidden]{display:none}
+#emLado{font:700 30px Inter,system-ui,sans-serif;color:#007c91}
+#emDeslize{width:100%}
+.nota2{font-size:13px;color:#555;max-width:34em}
 #fps{position:absolute;left:8px;bottom:5px;font-size:12px;color:#fff;text-shadow:0 1px 3px #000}
 .seg{position:fixed;right:16px;top:60px;display:flex;background:var(--vidro);border:1px solid var(--linha);border-radius:999px;padding:3px;backdrop-filter:blur(12px);z-index:1}
 .seg button{min-height:36px;padding:0 14px;border:0;border-radius:999px;background:transparent;color:var(--dim);font:600 13px Inter,system-ui,sans-serif;cursor:pointer}
@@ -132,13 +146,13 @@ button:focus-visible,nav label:focus-within,input:focus-visible,select:focus-vis
     <label id="lModelo" class="sec">Escolher o ficheiro<input id="fModelo" type="file" accept=".onnx,application/octet-stream"></label>
   </div>
   <p class="nota" id="boasNota" style="margin-top:14px">A página confirma que é o ficheiro certo e guarda-o neste browser.</p>
-  <div class="acoes"><a href="#" id="bVerExemplo">Ver um exemplo primeiro</a></div>
+  <div class="acoes"><a href="#" id="bVerExemplo">Ver um exemplo primeiro</a> <a href="#" id="bSoMarco">Só quero mostrar o marcador</a></div>
 </div>
 <div id="dicas" class="cartao" hidden role="dialog" aria-labelledby="dicasT">
   <h2 id="dicasT">A IA está <span>pronta</span></h2>
   <ol>
-    <li><div><b>Scanear</b> usa os sensores do telemóvel: escolhes objeto (andas à volta) ou divisão (rodas sobre ti), e a página guarda as vistas sozinha. <b>Foto</b> usa uma foto ou um vídeo teu.</div></li>
-    <li><div>Toca em <b>Congelar</b> e roda o modelo com um dedo. Aproxima com dois.</div></li>
+    <li><div><b>Scanear</b>: andas devagar à volta do objeto e a página guarda as vistas sozinha. Sem AR, usa a câmara e a IA.</div></li>
+    <li><div>Para ficar certo, mostra o <b>marcador</b> no ecrã de outro telemóvel (Mais opções) e pousa-o ao lado do objeto.</div></li>
     <li><div><b>Medir</b> guia-te passo a passo, com uma folha A4 ou um cartão como régua.</div></li>
     <li><div><b>Juntar</b> cola várias vistas numa só. <b>Guardar</b> exporta para o Blender.</div></li>
   </ol>
@@ -152,7 +166,9 @@ button:focus-visible,nav label:focus-within,input:focus-visible,select:focus-vis
       <button id="bExemplo">Ver o exemplo</button>
       <button id="bTodas" hidden>Ver só a vista atual</button>
       <button id="bLimpar" hidden>Apagar vistas juntas</button>
-      <button id="bCamaraNormal">Câmara normal, com a IA</button>
+      <button id="bMostraMarco">Mostrar o marcador</button>
+      <button id="bCamaraNormal">Câmara ao vivo, sem guardar</button>
+      <button id="bDiag">Guardar diagnóstico</button>
       <button id="bDicas">Ver as dicas</button>
     </div>
     <h4>Imagem</h4>
@@ -163,15 +179,38 @@ button:focus-visible,nav label:focus-within,input:focus-visible,select:focus-vis
       <label>Limpar arestas <input id="rAresta" type="range" min="2" max="40" step="1" value="12"></label>
       <label>Tamanho do ponto <input id="rTam" type="range" min="2" max="30" step="1" value="10"></label>
     </div>
+    <h4>Marcador</h4>
+    <div class="ajustes">
+      <label>Lado do marcador (cm) <input id="iLado" type="number" inputmode="decimal" min="0.5" max="100" step="0.1" value="4.5" style="width:6em"></label>
+      <label>Só à volta do marcador <input id="cSoPerto" type="checkbox" checked></label>
+    </div>
     <h4>IA</h4>
     <div class="ajustes">
       <label>A IA corre no <select id="sProc"><option value="auto">Automático</option><option value="gpu">Placa gráfica</option><option value="cpu">Processador</option></select></label>
     </div>
     <div id="infoIA"></div>
     <div class="acoes"><button id="bOutroModelo">Outro ficheiro da IA</button></div>
+    <p id="versao" class="nota" style="margin-top:12px;opacity:.7"></p>
   </div>
 </div>
 
+<div id="ecraMarco" hidden role="dialog" aria-label="Marcador do Scanner 3D">
+  <div id="emCalib">
+    <b style="font-size:18px">Acertar o tamanho do ecrã</b>
+    <div class="linha"><button id="emRefCartao" class="on">Com um cartão</button><button id="emRefRegua">Com uma régua</button></div>
+    <p id="emTexto" class="nota2"></p>
+    <div id="emBarra"></div>
+    <input id="emDeslize" type="range" min="50" max="400" step="1" value="340" aria-label="Comprimento da barra">
+    <div class="linha"><button id="emMenos" aria-label="Encurtar">−</button><button id="emMais" aria-label="Alongar">+</button><button id="emPronto" class="prim">Pronto</button><button id="emFechar">Fechar</button></div>
+  </div>
+  <div id="emMarco" hidden>
+    <div class="moldura"><canvas id="emCanvas"></canvas></div>
+    <div><span class="nota2">Lado do quadrado preto</span><div id="emLado"></div></div>
+    <p class="nota2">No telemóvel que scaneia, escreve esta medida quando ele pedir. Pousa este telemóvel plano, ao lado do objeto, com o brilho no máximo e sem reflexos.</p>
+    <div class="linha"><button id="emRecalibra">Acertar o tamanho</button><button id="emFechar2">Fechar</button></div>
+    <p class="nota2" style="font-size:12px">Scanner 3D · marcador 5</p>
+  </div>
+</div>
 <div id="arUI" hidden>
   <div id="arTopo"><b>Scan <span>3D</span></b><span id="arInfo"></span></div>
   <div id="arCentro">
@@ -574,7 +613,7 @@ function mostra(p) {
 }
 const temAlgo = () => !!(ultimo && ultimo.k) || (verTodas && vistas.length > 0);
 function atualizaVisibilidade() {
-  nuvem.visible = !verTodas && !verSup;
+  nuvem.visible = modo === 'camscan' || (!verTodas && !verSup);
   if (malha) malha.visible = !verTodas;
   grupo.visible = verTodas;
   for (const v of vistas) { v.pts.visible = !verSup; v.sup.visible = verSup; }
@@ -609,7 +648,7 @@ function guia(passo, texto, o = {}) {
   $('guiaPasso').textContent = passo;
   $('guiaTexto').textContent = texto;
   $('guiaGrande').textContent = o.grande || '';
-  $('guiaCampo').hidden = !o.campo;
+  $('guiaCampo').hidden = !o.campo; $('iOutro').placeholder = o.ph || 'Medida real em cm';
   const poe = (id, lista) => {
     const c = $(id); c.textContent = '';
     for (const b of lista || []) {
@@ -732,7 +771,7 @@ rend.domElement.addEventListener('pointerup', e => {
 rend.domElement.addEventListener('pointercancel', e => { toques.delete(e.pointerId); toque = null; });
 $('bMedir').addEventListener('click', () => { if (modo === 'medir') terminaModo(); else comecaMedir(); });
 // ---------- Juntar várias vistas (encaixe ICP com escala) ----------
-const vistas = [], juntas = { escala: null, ar: false };
+const vistas = [], juntas = { escala: null, ar: false, marco: false };
 const identidade = () => ({ s: 1, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] });
 function aplica(T, x, y, z) {
   const R = T.R, s = T.s;
@@ -881,13 +920,13 @@ function guardaVista() {
     const r1 = icp(am, ant.amostra, identidade(), 30);
     const r2 = icp(am, amostraMundo(), compoe(ant.T, r1.T), 10);
     T = r2.T; q = r2;
+    if (q.junto < 0.35 || q.rms > 0.03) { etapaJuntar('Esta vista não encaixou (só ' + Math.round(q.junto * 100) + '% dos pontos bateram), por isso não a guardei. Volta um pouco atrás e tenta com um movimento mais pequeno.', 'mau'); return; }
   } else juntas.escala = p.escala || null;
   const v = { p, T, amostra: am, cv: copiaCanvas(texCv) };
   vistas.push(v);
   criaObjetosVista(v);
   verTodas = true; limpaMarcas();
   if (!q) etapaJuntar('Primeira vista guardada. Agora dá um passo curto para o lado, ou roda um pouco à volta do objeto, e guarda a seguinte.', 'bom');
-  else if (q.junto < 0.35 || q.rms > 0.03) etapaJuntar('Esta vista encaixou mal: só ' + Math.round(q.junto * 100) + '% dos pontos bateram. Toca em Desfazer e tenta com um movimento mais pequeno.', 'mau');
   else etapaJuntar('Encaixou bem: ' + Math.round(q.junto * 100) + '% dos pontos bateram. Anda mais um pouco e guarda a seguinte.', 'bom');
 }
 function desfazVista() {
@@ -971,14 +1010,14 @@ function arAnel() {
 }
 function explicaSemAR(motivo) {
   const moldura = window.self !== window.top;
-  guia('Scanear', motivo + (moldura ? ' Dentro do Claude, o browser não deixa usar os sensores. Abre o Scanner 3D no teu endereço, no Chrome do Android: ' + ENDERECO_PROPRIO : ' Para scanear com os sensores precisas do Chrome no Android, num telemóvel com ARCore.') + ' Entretanto podes usar a câmara normal, com a IA.', {
+  guia('Scanear', motivo + (moldura ? ' Dentro do Claude, o browser não deixa usar os sensores. Abre o Scanner 3D no teu endereço, no Chrome do Android: ' + ENDERECO_PROPRIO : ' Para scanear com os sensores precisas do Chrome no Android, num telemóvel com ARCore.') + ' Podes scanear na mesma com a câmara e a IA.', {
     tom: 'mau',
-    acoes: [{ t: 'Usar a câmara normal', prim: true, f: () => { fechaGuia(); abreCamaraNormal(); } }, { t: 'Fechar', f: fechaGuia }]
+    acoes: [{ t: 'Scan com a câmara', prim: true, f: () => { fechaGuia(); comecaCamScan(); } }, { t: 'Fechar', f: fechaGuia }]
   });
 }
 function escolheModoScan() {
   guia('Scanear', 'O que vais scanear?', {
-    chips: [{ t: 'Um objeto: ando à volta dele', f: () => comecaAR('objeto') }, { t: 'Uma divisão: fico no meio e rodo sobre mim', f: () => comecaAR('divisao') }],
+    chips: [{ t: 'Um objeto: ando à volta dele', f: () => comecaAR('objeto') }, { t: 'Uma divisão: fico no meio e rodo sobre mim', f: () => comecaAR('divisao') }, { t: 'Com a câmara e o marcador, sem AR', f: () => comecaCamScan() }],
     acoes: [{ t: 'Cancelar', f: fechaGuia }]
   });
 }
@@ -1006,8 +1045,8 @@ async function comecaAR(modoScan) {
       domOverlay: { root: $('arUI') }
     });
   } catch (e) {
-    $('arUI').hidden = true;
-    explicaSemAR(e && e.name === 'SecurityError' ? 'Aqui a página não tem autorização para usar o AR.' : e && e.name === 'NotSupportedError' ? 'Este telemóvel ou este browser não tem AR (ARCore).' : 'Não consegui abrir o AR (' + String(e && e.message || e) + ').');
+    $('arUI').hidden = true; diag.arErro = String(e && e.name) + ': ' + String(e && e.message || e); regista('arErro', { m: diag.arErro });
+    explicaSemAR(e && e.name === 'SecurityError' ? 'Aqui a página não tem autorização para usar o AR.' : e && e.name === 'NotSupportedError' ? 'O Chrome diz que este telemóvel não tem AR: ou falta o Google Play Services for AR, ou o telemóvel não é compatível com o ARCore.' : 'Não consegui abrir o AR (' + String(e && e.message || e) + ').');
     return;
   }
   xrSessao = s;
@@ -1291,9 +1330,657 @@ $('arPausa').addEventListener('click', () => {
 });
 $('arSair').addEventListener('click', () => { if (xrSessao) xrSessao.end().catch(fimAR); else fimAR(); });
 $('bCamaraNormal').addEventListener('click', () => { fechaMais(); abreCamaraNormal(); });
+$('bMostraMarco').addEventListener('click', () => abreEcraMarco());
+$('bSoMarco').addEventListener('click', e => { e.preventDefault(); abreEcraMarco(); });
+$('iLado').value = ladoMarco() * 100;
+$('iLado').addEventListener('change', () => { const v = parseFloat(String($('iLado').value).replace(',', '.')); if (v > 0.5 && v < 100) { guarda.poe('ladoMarco', String(v)); if (!vistas.length) cs.lado = v / 100; } });
 rend.setAnimationLoop(anima);
 
 
+// ---------- Marcadores impressos: deteção na imagem e posição da câmara ----------
+const MARCOS = { codigos: [0x9c92, 0xdf86, 0xc565, 0x931d, 0x5621], pos: [[15, 15], [135, 15], [15, 222], [135, 222]], lado: 60, folha: [210, 297] };
+function cinzento(data, w, h) {
+  const g = new Uint8Array(w * h);
+  for (let i = 0, o = 0; i < g.length; i++, o += 4) g[i] = (data[o] * 77 + data[o + 1] * 150 + data[o + 2] * 29) >> 8;
+  return g;
+}
+function fecho(pts) {            // invólucro convexo (cadeia monótona); pts = [[x,y],...]
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], hi = [];
+  for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+  lo.pop(); hi.pop(); return lo.concat(hi);
+}
+const areaPoli = q => { let a = 0; for (let i = 0; i < q.length; i++) { const p = q[i], r = q[(i + 1) % q.length]; a += p[0] * r[1] - r[0] * p[1]; } return a / 2; };
+function homografia(src, dst) {   // mínimos quadrados com h33 = 1; src e dst = [[x,y],...] (4 ou mais)
+  const n = src.length, A = [], b = [];
+  for (let i = 0; i < n; i++) {
+    const [x, y] = src[i], [u, v] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  const N = Array.from({ length: 8 }, () => new Array(9).fill(0));
+  for (let r = 0; r < A.length; r++) for (let i = 0; i < 8; i++) { N[i][8] += A[r][i] * b[r]; for (let j = 0; j < 8; j++) N[i][j] += A[r][i] * A[r][j]; }
+  for (let c = 0; c < 8; c++) {
+    let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(N[r][c]) > Math.abs(N[p][c])) p = r;
+    if (Math.abs(N[p][c]) < 1e-12) return null;
+    [N[c], N[p]] = [N[p], N[c]];
+    for (let r = 0; r < 8; r++) if (r !== c) { const f = N[r][c] / N[c][c]; for (let j = c; j < 9; j++) N[r][j] -= f * N[c][j]; }
+  }
+  const h = []; for (let i = 0; i < 8; i++) h.push(N[i][8] / N[i][i]); h.push(1);
+  return h;
+}
+const aplicaHom = (H, x, y) => { const w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w]; };
+function linhaPorPontos(ps) {     // reta de mínimos quadrados totais: ponto médio e direção
+  let mx = 0, my = 0; for (const p of ps) { mx += p[0]; my += p[1]; } mx /= ps.length; my /= ps.length;
+  let sxx = 0, sxy = 0, syy = 0; for (const p of ps) { const dx = p[0] - mx, dy = p[1] - my; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
+  const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  return { p: [mx, my], d: [Math.cos(ang), Math.sin(ang)] };
+}
+function cruza(L1, L2) {
+  const [x1, y1] = L1.p, [a1, b1] = L1.d, [x2, y2] = L2.p, [a2, b2] = L2.d, den = a1 * b2 - b1 * a2;
+  if (Math.abs(den) < 1e-9) return null;
+  const s = ((x2 - x1) * b2 - (y2 - y1) * a2) / den;
+  return [x1 + s * a1, y1 + s * b1];
+}
+function detetaMarcos(g, w, h) {
+  const R = Math.max(6, Math.round(Math.min(w, h) / 28)), I = new Int32Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) { let s = 0; for (let x = 0; x < w; x++) { s += g[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + s; } }
+  const bin = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1);
+      const s = I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0];
+      if (g[y * w + x] * (x1 - x0) * (y1 - y0) < (s - 7 * (x1 - x0) * (y1 - y0))) bin[y * w + x] = 1;
+    }
+  }
+  const lab = new Int32Array(w * h), pilha = new Int32Array(w * h), achados = [];
+  let nl = 0;
+  const minA = Math.max(120, w * h * 0.0006), maxA = w * h * 0.6;
+  for (let s0 = 0; s0 < w * h; s0++) {
+    if (!bin[s0] || lab[s0]) continue;
+    nl++; let top = 0; pilha[top++] = s0; lab[s0] = nl;
+    const px = [];
+    let x0 = w, x1 = 0, y0 = h, y1 = 0, toca = false;
+    while (top) {
+      const i = pilha[--top], x = i % w, y = (i / w) | 0;
+      px.push(i);
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) toca = true;
+      if (x > 0 && bin[i - 1] && !lab[i - 1]) { lab[i - 1] = nl; pilha[top++] = i - 1; }
+      if (x < w - 1 && bin[i + 1] && !lab[i + 1]) { lab[i + 1] = nl; pilha[top++] = i + 1; }
+      if (y > 0 && bin[i - w] && !lab[i - w]) { lab[i - w] = nl; pilha[top++] = i - w; }
+      if (y < h - 1 && bin[i + w] && !lab[i + w]) { lab[i + w] = nl; pilha[top++] = i + w; }
+    }
+    if (toca || px.length < minA || px.length > maxA || x1 - x0 < 14 || y1 - y0 < 14) continue;
+    const m = analisaMancha(g, w, h, lab, nl, px);
+    if (m) achados.push(m);
+  }
+  return achados;
+}
+function analisaMancha(g, w, h, lab, nl, px) {
+  const borda = [];
+  for (const i of px) {
+    const x = i % w, y = (i / w) | 0;
+    if (lab[i - 1] !== nl || lab[i + 1] !== nl || lab[i - w] !== nl || lab[i + w] !== nl) borda.push([x + 0.5, y + 0.5]);
+  }
+  const hull = fecho(borda.slice());
+  if (hull.length < 4) return null;
+  let cx = 0, cy = 0; for (const p of hull) { cx += p[0]; cy += p[1]; } cx /= hull.length; cy /= hull.length;
+  const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+  let c1 = hull[0]; for (const p of hull) if (d2(p, [cx, cy]) > d2(c1, [cx, cy])) c1 = p;
+  let c3 = hull[0]; for (const p of hull) if (d2(p, c1) > d2(c3, c1)) c3 = p;
+  const lado = p => (c3[0] - c1[0]) * (p[1] - c1[1]) - (c3[1] - c1[1]) * (p[0] - c1[0]);
+  let c2 = null, c4 = null, m2 = 0, m4 = 0;
+  for (const p of hull) { const s = lado(p); if (s > m2) { m2 = s; c2 = p; } if (-s > m4) { m4 = -s; c4 = p; } }
+  if (!c2 || !c4) return null;
+  let q = [c1, c2, c3, c4];
+  if (areaPoli(q) < 0) q = [c1, c4, c3, c2];
+  const aq = areaPoli(q), ah = Math.abs(areaPoli(hull));
+  if (aq < 100 || ah / aq > 1.12 || px.length / aq < 0.4 || px.length / aq > 0.97) return null;
+  for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4]; if ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) <= 0) return null; }
+  // afina os cantos: reta por cada lado, com os píxeis da borda a meio do lado
+  const linhas = [];
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], b = q[(i + 1) % 4], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
+    const ps = [];
+    for (const p of borda) { const t = ((p[0] - a[0]) * ux + (p[1] - a[1]) * uy) / L, e = (p[0] - a[0]) * uy - (p[1] - a[1]) * ux; if (t > 0.12 && t < 0.88 && Math.abs(e) < 2.5) ps.push(p); }
+    if (ps.length < 6) return null;
+    const Ln = linhaPorPontos(ps);
+    const nx = uy, ny = -ux;            // normal para fora (quad no sentido dos ponteiros, y para baixo)
+    Ln.p = [Ln.p[0] + nx * 0.5, Ln.p[1] + ny * 0.5];
+    linhas.push(Ln);
+  }
+  const cantos = [];
+  for (let i = 0; i < 4; i++) { const c = cruza(linhas[(i + 3) % 4], linhas[i]); if (!c) return null; cantos.push(c); }
+  return leCodigo(g, w, h, cantos);
+}
+function leCodigo(g, w, h, cantos) {
+  const amostra = (H, cx, cy) => {
+    let s = 0, n = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const [x, y] = aplicaHom(H, cx + a * 0.2, cy + b * 0.2), xi = Math.round(x - 0.5), yi = Math.round(y - 0.5);
+      if (xi >= 0 && yi >= 0 && xi < w && yi < h) { s += g[yi * w + xi]; n++; }
+    }
+    return n ? s / n : 255;
+  };
+  const H = homografia([[0, 0], [6, 0], [6, 6], [0, 6]], cantos);
+  if (!H) return null;
+  const cel = []; for (let r = 0; r < 6; r++) for (let k = 0; k < 6; k++) cel.push(amostra(H, k + 0.5, r + 0.5));
+  let escuro = 0, nb = 0, claro = 0;
+  for (let r = 0; r < 6; r++) for (let k = 0; k < 6; k++) { const v = cel[r * 6 + k]; if (r === 0 || r === 5 || k === 0 || k === 5) { escuro += v; nb++; } else claro = Math.max(claro, v); }
+  escuro /= nb;
+  if (claro - escuro < 30) return null;
+  const lim = (escuro + claro) / 2;
+  for (let r = 0; r < 6; r++) for (let k = 0; k < 6; k++) if ((r === 0 || r === 5 || k === 0 || k === 5) && cel[r * 6 + k] > lim) return null;
+  const bit = (r, k) => cel[(r + 1) * 6 + k + 1] < lim ? 1 : 0;
+  for (let rot = 0; rot < 4; rot++) {
+    let c = 0;
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) {
+      // célula (r,k) do marcador vista com o canto 'rot' da imagem como canto de cima à esquerda
+      const [rr, kk] = rot === 0 ? [r, k] : rot === 1 ? [k, 3 - r] : rot === 2 ? [3 - r, 3 - k] : [3 - k, r];
+      c = (c << 1) | bit(rr, kk);
+    }
+    for (let id = 0; id < MARCOS.codigos.length; id++) {
+      let x = c ^ MARCOS.codigos[id], d = 0; while (x) { d += x & 1; x >>= 1; }
+      if (d <= 1) return { id, cantos: [0, 1, 2, 3].map(i => cantos[(i + rot) % 4]), erros: d };
+    }
+  }
+  return null;
+}
+// ---------- Posição da câmara a partir de pontos num plano ----------
+// mundo: pontos [X,Y] no plano do marcador (metros, X para a direita, Y para baixo, como impresso); img: píxeis
+function mulM3(a, b) { const o = new Array(9); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) o[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]; return o; }
+const trM3 = a => [a[0], a[3], a[6], a[1], a[4], a[7], a[2], a[5], a[8]];
+function rodrigues(v) {
+  const th = Math.hypot(v[0], v[1], v[2]);
+  if (th < 1e-12) return [1, -v[2], v[1], v[2], 1, -v[0], -v[1], v[0], 1];
+  const k = [v[0] / th, v[1] / th, v[2] / th], c = Math.cos(th), s = Math.sin(th), C = 1 - c, [x, y, z] = k;
+  return [c + x * x * C, x * y * C - z * s, x * z * C + y * s, y * x * C + z * s, c + y * y * C, y * z * C - x * s, z * x * C - y * s, z * y * C + x * s, c + z * z * C];
+}
+function ortonormal(M) {          // rotação mais próxima (iteração polar)
+  let R = M.slice();
+  for (let it = 0; it < 30; it++) {
+    const a = R, det = a[0] * (a[4] * a[8] - a[5] * a[7]) - a[1] * (a[3] * a[8] - a[5] * a[6]) + a[2] * (a[3] * a[7] - a[4] * a[6]);
+    const inv = [(a[4] * a[8] - a[5] * a[7]) / det, (a[2] * a[7] - a[1] * a[8]) / det, (a[1] * a[5] - a[2] * a[4]) / det, (a[5] * a[6] - a[3] * a[8]) / det, (a[0] * a[8] - a[2] * a[6]) / det, (a[2] * a[3] - a[0] * a[5]) / det, (a[3] * a[7] - a[4] * a[6]) / det, (a[1] * a[6] - a[0] * a[7]) / det, (a[0] * a[4] - a[1] * a[3]) / det];
+    const it2 = trM3(inv); R = R.map((v, i) => (v + it2[i]) / 2);
+  }
+  return R;
+}
+function focalDeH(H, cx, cy) {    // estimativa da focal a partir da homografia (ponto principal no centro)
+  const h1 = [H[0] - cx * H[6], H[3] - cy * H[6], H[6]], h2 = [H[1] - cx * H[7], H[4] - cy * H[7], H[7]];
+  const d1 = h1[2] * h2[2], d2 = h1[2] * h1[2] - h2[2] * h2[2], e = [];
+  const n1 = h1[0] * h1[0] + h1[1] * h1[1] + h2[0] * h2[0] + h2[1] * h2[1];
+  if (Math.abs(d1) > 1e-12) { const f2 = -(h1[0] * h2[0] + h1[1] * h2[1]) / d1; if (f2 > 0) e.push([f2, Math.abs(d1)]); }
+  if (Math.abs(d2) > 1e-12) { const f2 = (h2[0] * h2[0] + h2[1] * h2[1] - h1[0] * h1[0] - h1[1] * h1[1]) / d2; if (f2 > 0) e.push([f2, Math.abs(d2)]); }
+  if (!e.length) return null;
+  const pesos = e.reduce((s, v) => s + v[1], 0), f2 = e.reduce((s, v) => s + v[0] * v[1], 0) / pesos;
+  const forca = pesos * f2 / (n1 || 1);        // ~ inclinação do marcador: perto de 0 quando está de frente
+  return { f: Math.sqrt(f2), forca };
+}
+function poseDePlano(mundo, img, f, cx, cy) {
+  const nrm = img.map(p => [(p[0] - cx) / f, (p[1] - cy) / f]);
+  const H = homografia(mundo, nrm); if (!H) return null;
+  const h1 = [H[0], H[3], H[6]], h2 = [H[1], H[4], H[7]], h3 = [H[2], H[5], H[8]];
+  let l = 2 / (Math.hypot(...h1) + Math.hypot(...h2));
+  if (h3[2] * l < 0) l = -l;
+  const r1 = h1.map(v => v * l), r2 = h2.map(v => v * l), r3 = [r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0]];
+  let R = ortonormal([r1[0], r2[0], r3[0], r1[1], r2[1], r3[1], r1[2], r2[2], r3[2]]), t = h3.map(v => v * l);
+  // afinar por Gauss-Newton no erro de reprojeção (em píxeis normalizados)
+  const proj = (R, t) => { const o = []; for (const [X, Y] of mundo) { const x = R[0] * X + R[1] * Y + t[0], y = R[3] * X + R[4] * Y + t[1], z = R[6] * X + R[7] * Y + t[2]; o.push(x / z, y / z); } return o; };
+  const alvo = []; for (const p of nrm) alvo.push(p[0], p[1]);
+  const erro = (R, t) => { const p = proj(R, t); let s = 0; for (let i = 0; i < p.length; i++) s += (p[i] - alvo[i]) ** 2; return s; };
+  let e0 = erro(R, t);
+  for (let it = 0; it < 12; it++) {
+    const base = proj(R, t), res = base.map((v, i) => alvo[i] - v), J = [];
+    const eps = 1e-6;
+    for (let k = 0; k < 6; k++) {
+      const v = [0, 0, 0], dt = [0, 0, 0]; if (k < 3) v[k] = eps; else dt[k - 3] = eps;
+      const R2 = mulM3(rodrigues(v), R), t2 = [t[0] + dt[0], t[1] + dt[1], t[2] + dt[2]], p2 = proj(R2, t2);
+      J.push(p2.map((x, i) => (x - base[i]) / eps));
+    }
+    const N = Array.from({ length: 6 }, () => new Array(7).fill(0));
+    for (let i = 0; i < 6; i++) { for (let j = 0; j < 6; j++) { let s = 0; for (let r = 0; r < res.length; r++) s += J[i][r] * J[j][r]; N[i][j] = s + (i === j ? 1e-9 : 0); } let s = 0; for (let r = 0; r < res.length; r++) s += J[i][r] * res[r]; N[i][6] = s; }
+    for (let c = 0; c < 6; c++) { let p = c; for (let r = c + 1; r < 6; r++) if (Math.abs(N[r][c]) > Math.abs(N[p][c])) p = r; [N[c], N[p]] = [N[p], N[c]]; if (Math.abs(N[c][c]) < 1e-15) return null; for (let r = 0; r < 6; r++) if (r !== c) { const q = N[r][c] / N[c][c]; for (let j = c; j < 7; j++) N[r][j] -= q * N[c][j]; } }
+    const d = N.map((r, i) => r[6] / r[i]);
+    const R2 = mulM3(rodrigues(d.slice(0, 3)), R), t2 = [t[0] + d[3], t[1] + d[4], t[2] + d[5]], e2 = erro(R2, t2);
+    if (e2 < e0) { R = R2; t = t2; if (e0 - e2 < 1e-14) { e0 = e2; break; } e0 = e2; } else break;
+  }
+  const rms = Math.sqrt(e0 / mundo.length) * f;     // em píxeis
+  return { R, t, rms, H };
+}
+// Pontos conhecidos de cada marcador: a folha A4 (cantos dos quatro quadrados) ou um QR code com lado dado
+function cantosFolha(id, ladoM) {       // metros, origem no centro da folha
+  const e = ladoM / (MARCOS.lado / 1000), [x0, y0] = MARCOS.pos[id], L = MARCOS.lado, cx = MARCOS.folha[0] / 2, cy = MARCOS.folha[1] / 2;
+  return [[x0, y0], [x0 + L, y0], [x0 + L, y0 + L], [x0, y0 + L]].map(([x, y]) => [(x - cx) / 1000 * e, (y - cy) / 1000 * e]);
+}
+function cantosUnico(ladoM) { const h = ladoM / 2; return [[-h, -h], [h, -h], [h, h], [-h, h]]; }   // marcador 5, sozinho (ecrã de outro telemóvel)
+// Passa a pose da câmara (OpenCV: x dir., y baixo, z frente) para a matriz da câmara no mundo da página
+// (mundo: X na folha, Y para cima, Z na folha; câmara da página: x dir., y cima, z para trás)
+function matrizCamara(R, t) {
+  const Rt = trM3(R), W = [1, 0, 0, 0, 0, -1, 0, 1, 0], S = [1, 0, 0, 0, -1, 0, 0, 0, -1];
+  const Rw = mulM3(mulM3(W, Rt), S), c = Rt.map(v => -v), pc = [c[0] * t[0] + c[1] * t[1] + c[2] * t[2], c[3] * t[0] + c[4] * t[1] + c[5] * t[2], c[6] * t[0] + c[7] * t[1] + c[8] * t[2]];
+  const tw = [W[0] * pc[0] + W[1] * pc[1] + W[2] * pc[2], W[3] * pc[0] + W[4] * pc[1] + W[5] * pc[2], W[6] * pc[0] + W[7] * pc[1] + W[8] * pc[2]];
+  return { s: 1, R: Rw, t: tw };
+}
+
+// ---------- Scan com a câmara normal: marcador, giroscópio e captura automática ----------
+const VERSAO = '10';
+const VERSAO_DATA = '1 jan 2027';
+const MAXCAM = 40;
+const diag = { versao: VERSAO, inicio: new Date().toISOString(), ua: navigator.userAgent, ecra: [screen.width, screen.height, devicePixelRatio], ar: null, arErro: null, eventos: [] };
+function regista(e, o) { diag.eventos.push(Object.assign({ t: Math.round(performance.now()), e }, o || {})); if (diag.eventos.length > 600) diag.eventos.splice(0, 100); }
+const giro = { ok: false, R: null };
+const rotX = a => [1, 0, 0, 0, Math.cos(a), -Math.sin(a), 0, Math.sin(a), Math.cos(a)];
+const rotY = a => [Math.cos(a), 0, Math.sin(a), 0, 1, 0, -Math.sin(a), 0, Math.cos(a)];
+const rotZ = a => [Math.cos(a), -Math.sin(a), 0, Math.sin(a), Math.cos(a), 0, 0, 0, 1];
+addEventListener('deviceorientation', e => {
+  if (e.alpha == null || e.beta == null || e.gamma == null) return;
+  const d = Math.PI / 180, ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  giro.R = mulM3(mulM3(mulM3(rotZ(e.alpha * d), rotX(e.beta * d)), rotY(e.gamma * d)), rotZ(-ang * d));
+  if (!giro.ok) { giro.ok = true; regista('giro'); }
+});
+const angulo = (A, B) => { let tr = 0; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (i === j) { let s = 0; for (let q = 0; q < 3; q++) s += A[i * 3 + q] * B[j * 3 + q]; tr += s; } return Math.acos(Math.max(-1, Math.min(1, (tr - 1) / 2))) * 180 / Math.PI; };
+function inversaT(T) { const Rt = trM3(T.R), s = 1 / T.s, t = [0, 1, 2].map(i => -(Rt[i * 3] * T.t[0] + Rt[i * 3 + 1] * T.t[1] + Rt[i * 3 + 2] * T.t[2]) * s); return { s, R: Rt, t }; }
+const cs = { ativo: false, pausa: false, mundo: '', lado: 0.045, f: 0, focais: [], semFocal: 0, a: 0, b: 0, T: null, Tadd: null, Q: null, falhas: 0, quadros: 0, setores: new Set(), msg: '', tom: '', ultVista: 0, corre: false, marcoVisto: 0 };
+function ladoMarco() { const v = parseFloat(String(guarda.le('ladoMarco') || '').replace(',', '.')); return v > 0.5 && v < 100 ? v / 100 : 0.045; }
+function percentil(a, q) { const s = Float32Array.from(a).sort(); return s[Math.min(s.length - 1, Math.max(0, Math.floor(q * s.length)))]; }
+// Pontos a partir da profundidade inversa u = a·D + b (D = saída da IA), no referencial da câmara da página
+function pontosInv(D, rgba, w, h, passo, aresta, f, a, b, uMin) {
+  const gw = Math.ceil(w / passo), gh = Math.ceil(h / passo), grelha = new Int32Array(gw * gh).fill(-1), dados = [], pix = [];
+  const u = i => a * D[i] + b;
+  for (let y = 0; y < h; y += passo) for (let x = 0; x < w; x += passo) {
+    const i = y * w + x, ui = u(i);
+    if (!(ui > uMin)) continue;
+    if (x + passo < w) { const un = u(i + passo); if (!(un > 0) || Math.abs(un - ui) > aresta * ui) continue; }
+    if (y + passo < h) { const un = u(i + passo * w); if (!(un > 0) || Math.abs(un - ui) > aresta * ui) continue; }
+    const z = 1 / ui, xn = (x + 0.5 - w / 2) / f, yn = (y + 0.5 - h / 2) / f;
+    grelha[(y / passo | 0) * gw + (x / passo | 0)] = dados.length / 6;
+    dados.push(xn * z, -yn * z, -z, rgba[i * 4] / 255, rgba[i * 4 + 1] / 255, rgba[i * 4 + 2] / 255); pix.push(i);
+  }
+  return { k: dados.length / 6, dados: Float32Array.from(dados), grelha, gw, gh, passo, pix: Int32Array.from(pix), w, h, escala: null };
+}
+function ajustaAB(am, prev) {      // am = [D, u, ...]; u ≈ a·D + b, robusto
+  let idx = []; for (let i = 0; i < am.length; i += 2) idx.push(i);
+  if (idx.length < 30) return null;
+  let a = 0, b = 0;
+  for (let volta = 0; volta < 3; volta++) {
+    let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (const i of idx) { const x = am[i], y = am[i + 1]; n++; sx += x; sy += y; sxx += x * x; sxy += x * y; }
+    const mx = sx / n, vx = sxx / n - mx * mx;
+    if (vx / (mx * mx + 1e-12) < 0.002 && prev) {          // pouca variação: só a escala, mantendo a forma anterior
+      let num = 0, den = 0; for (const i of idx) { const v = prev.a * am[i] + prev.b; num += v * am[i + 1]; den += v * v; }
+      const k = den > 0 ? num / den : 1; a = prev.a * k; b = prev.b * k;
+    } else { a = (sxy / n - mx * sy / n) / (vx || 1e-12); b = sy / n - a * mx; }
+    const r = idx.map(i => Math.abs(a * am[i] + b - am[i + 1])), med = percentil(r, 0.5) || 1e-9;
+    idx = idx.filter((i, k) => r[k] <= 2.5 * med);
+    if (idx.length < 30) return null;
+  }
+  return a > 0 ? { a, b, n: idx.length } : null;
+}
+function amostrasPlano(D, w, h, f, pose, regioes, sx) {     // profundidade verdadeira dos píxeis do plano do marcador
+  const out = [], n = [pose.R[2], pose.R[5], pose.R[8]], nt = n[0] * pose.t[0] + n[1] * pose.t[1] + n[2] * pose.t[2];
+  const dentro = (q, x, y) => { for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0) return false; } return true; };
+  for (let y = 1; y < h; y += 2) for (let x = 1; x < w; x += 2) {
+    const X = (x + 0.5) * sx, Y = (y + 0.5) * sx;
+    if (!regioes.some(q => dentro(q, X, Y))) continue;
+    const dx = (x + 0.5 - w / 2) / f, dy = (y + 0.5 - h / 2) / f, den = n[0] * dx + n[1] * dy + n[2];
+    if (Math.abs(den) < 1e-6) continue;
+    const z = nt / den; if (z > 0.03) out.push(D[y * w + x], 1 / z);
+  }
+  return out;
+}
+function amostrasMundo(p, D, T, grade, lim) {    // par (D do píxel, profundidade inversa do ponto do mundo mais perto)
+  const out = [], Ti = inversaT(T), passo = Math.max(1, Math.floor(p.k / 1500)), d = p.dados;
+  for (let i = 0; i < p.k; i += passo) {
+    const q = aplica(T, d[i * 6], d[i * 6 + 1], d[i * 6 + 2]), [b, dd] = grade.perto(q[0], q[1], q[2]);
+    if (b < 0 || dd > lim * lim) continue;
+    const c = aplica(Ti, grade.p[b * 3], grade.p[b * 3 + 1], grade.p[b * 3 + 2]);
+    if (c[2] < -0.03) out.push(D[p.pix[i]], -1 / c[2]);
+  }
+  return out;
+}
+function amostrasProjetivas(D, w, h, f, T, mundo) {   // projeta a nuvem já feita na imagem atual: (D do píxel, profundidade inversa do mundo)
+  const Ti = inversaT(T), c = 4, gw = Math.ceil(w / c), gh = Math.ceil(h / c), zb = new Float32Array(gw * gh).fill(Infinity), out = [];
+  for (let i = 0; i < mundo.length; i += 3) {
+    const q = aplica(Ti, mundo[i], mundo[i + 1], mundo[i + 2]), z = -q[2];
+    if (z < 0.05) continue;
+    const x = f * q[0] / z + w / 2, y = -f * q[1] / z + h / 2;
+    if (x < 0 || y < 0 || x >= w || y >= h) continue;
+    const g = (y / c | 0) * gw + (x / c | 0);
+    if (z < zb[g]) zb[g] = z;
+  }
+  for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+    const z = zb[gy * gw + gx]; if (z === Infinity) continue;
+    const x = Math.min(w - 1, gx * c + (c >> 1)), y = Math.min(h - 1, gy * c + (c >> 1));
+    out.push(D[y * w + x], 1 / z);
+  }
+  return out;
+}
+// A mesa (plano y = 0 do mundo do marcador) vista na imagem: para cada píxel, a profundidade inversa que teria se fosse mesa.
+// A IA é fiel até uma escala e um desvio, por isso procura-se a reta u = a·D + b em que mais píxeis batem com a mesa (RANSAC).
+function ajustaMesa(D, w, h, f, T, regioes, sx) {
+  const xs = [], us = [], pesa = [], R = T.R, c = T.t;
+  const dentro = (q, x, y) => { for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0) return false; } return true; };
+  for (let y = 1; y < h; y += 3) for (let x = 1; x < w; x += 3) {
+    const xn = (x + 0.5 - w / 2) / f, yn = -(y + 0.5 - h / 2) / f, dy = R[3] * xn + R[4] * yn - R[5];
+    if (dy > -1e-4) continue;
+    const t = -c[1] / dy; if (!(t > 0.05 && t < 4)) continue;
+    const hx = c[0] + t * (R[0] * xn + R[1] * yn - R[2]), hz = c[2] + t * (R[6] * xn + R[7] * yn - R[8]);
+    if (Math.hypot(hx, hz) > 1.5) continue;
+    xs.push(D[y * w + x]); us.push(1 / t); pesa.push(regioes && regioes.some(q => dentro(q, (x + 0.5) * sx, (y + 0.5) * sx)) ? 3 : 1);
+  }
+  const n = xs.length; if (n < 40) return null;
+  let melhor = null, mp = 0, semente = 12345;
+  const aleat = () => (semente = (semente * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let it = 0; it < 160; it++) {
+    const i = Math.floor(aleat() * n), j = Math.floor(aleat() * n);
+    if (Math.abs(xs[i] - xs[j]) < 1e-6) continue;
+    const a = (us[i] - us[j]) / (xs[i] - xs[j]), b = us[i] - a * xs[i];
+    if (!(a > 0)) continue;
+    let p = 0; for (let k = 0; k < n; k++) if (Math.abs(a * xs[k] + b - us[k]) < 0.035 * us[k]) p += pesa[k];
+    if (p > mp) { mp = p; melhor = [a, b]; }
+  }
+  if (!melhor) return null;
+  let [a, b] = melhor;
+  for (let volta = 0; volta < 2; volta++) {       // afina com mínimos quadrados nos píxeis que batem
+    let m = 0, sx1 = 0, sy = 0, sxx = 0, sxy = 0;
+    for (let k = 0; k < n; k++) if (Math.abs(a * xs[k] + b - us[k]) < 0.035 * us[k]) { const wk = pesa[k] / us[k]; m += wk; sx1 += wk * xs[k]; sy += wk * us[k]; sxx += wk * xs[k] * xs[k]; sxy += wk * xs[k] * us[k]; }
+    const mx = sx1 / m, vx = sxx / m - mx * mx; if (!(vx > 0)) break;
+    const a2 = (sxy / m - mx * sy / m) / vx, b2 = sy / m - a2 * mx; if (!(a2 > 0)) break; a = a2; b = b2;
+  }
+  let dentroN = 0, tot = 0; for (let k = 0; k < n; k++) { tot += pesa[k]; if (Math.abs(a * xs[k] + b - us[k]) < 0.035 * us[k]) dentroN += pesa[k]; }
+  return dentroN / tot > 0.2 ? { a, b, frac: dentroN / tot } : null;
+}
+function soAcimaDaMesa(a) {        // para o encaixe: a mesa lisa não diz nada sobre deslizar, por isso fica só uma parte dela
+  const o = []; let n = 0;
+  for (let i = 0; i < a.length; i += 3) if (a[i + 1] > 0.01 || (n++ % 6) === 0) o.push(a[i], a[i + 1], a[i + 2]);
+  return Float32Array.from(o);
+}
+function expandeQuad(q, k) { const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4; return q.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]); }
+function focalAtual(w) {
+  if (cs.focais.length >= 3) { const s = cs.focais.slice(-31).sort((a, b) => a - b); return s[s.length >> 1]; }
+  return cs.semFocal > 8 ? w * 0.8 : 0;
+}
+// Um passo do scan: imagem da câmara (canvas) + profundidade da IA
+async function passoCamScan(cv, gR) {
+  const W = cv.width, H = cv.height, g = cinzento(cv.getContext('2d').getImageData(0, 0, W, H).data, W, H);
+  const todos = detetaMarcos(g, W, H);
+  let det = todos.filter(m => cs.mundo === 'folha' ? m.id < 4 : cs.mundo === 'unico' ? m.id === 4 : true);
+  if (!cs.mundo && det.length) { cs.mundo = det.some(m => m.id === 4) ? 'unico' : 'folha'; det = det.filter(m => cs.mundo === 'folha' ? m.id < 4 : m.id === 4); regista('mundo', { tipo: cs.mundo }); }
+  desenhaMarcos(det, W, H);
+  let mundoP = [], imgP = [], regioes = [];
+  for (const m of det) {
+    const c = cs.mundo === 'unico' ? cantosUnico(cs.lado) : cantosFolha(m.id, cs.lado);
+    for (let i = 0; i < 4; i++) { mundoP.push(c[i]); imgP.push(m.cantos[i]); }
+    regioes.push(expandeQuad(m.cantos, cs.mundo === 'unico' ? 1.35 : 1.25));
+  }
+  if (mundoP.length) {
+    cs.marcoVisto = performance.now();
+    const Hf = focalDeH(homografia(mundoP, imgP), W / 2, H / 2);
+    if (Hf && Hf.forca > 0.3 && Hf.f > W * 0.5 && Hf.f < W * 1.4) cs.focais.push(Hf.f);
+    else cs.semFocal++;
+  }
+  const f = focalAtual(W);
+  let pose = null;
+  if (mundoP.length && f) { pose = poseDePlano(mundoP, imgP, f, W / 2, H / 2); if (pose && pose.rms > 3) pose = null; }
+  if (!cs.mundo && !cs.semMarco) { poeMsg(cs.quadros > 2 ? 'Ainda não vejo o marcador. Aponta para ele, a uns 40 cm, e inclina um pouco o telemóvel.' : 'Aponta para o marcador, a uns 40 cm.'); return; }
+  if (cs.mundo && !vistas.length && !pose) { poeMsg(f ? 'Aponta para o marcador para começar.' : 'A calibrar a câmara: inclina um pouco o telemóvel, com o marcador à vista.'); return; }
+  // profundidade da IA (na mesma imagem)
+  const d = await profundidade(cv, W, H);
+  if (!cs.ativo) return;
+  const D = suaviza(d.depth, d.w, d.h, +$('rSuave').value), sx = W / d.w, fAI = (f || W * 0.8) / sx;
+  const passo = Math.max(2, +$('rPasso').value), aresta = +$('rAresta').value / 100;
+  let a = cs.a, b = cs.b, T = null, modoPose = '';
+  if (pose) {
+    T = matrizCamara(pose.R, pose.t); modoPose = 'marcador'; cs.kMarco = cs.quadros;
+    let ab = ajustaMesa(D, d.w, d.h, fAI, T, regioes, sx);
+    if (!ab) ab = ajustaAB(amostrasPlano(D, d.w, d.h, fAI, pose, regioes, sx), a ? { a, b } : null);
+    if (ab) { a = ab.a; b = ab.b; } else if (!a) { poeMsg('Vejo o marcador, mas preciso de o ver melhor. Aproxima-te um pouco.'); return; }
+  } else {
+    if (!a) {          // sem marcador: primeira vista define a forma (como na câmara ao vivo)
+      const p2 = percentil(D, 0.02), p98 = percentil(D, 0.98);
+      if (!(p98 > p2)) return;
+      a = 2.7 / (p98 - p2); b = 0.3 - a * p2;
+    }
+    if (vistas.length) {
+      const dk = cs.quadros - (cs.kT || cs.quadros), vv = cs.vel || [0, 0, 0];
+      const T0 = { s: 1, R: cs.T.R, t: dk > 0 && dk < 6 ? cs.T.t.map((v, i) => v + vv[i] * dk) : cs.T.t };
+      if (giro.ok && gR && cs.Q) T0.R = mulM3(cs.Q, gR);
+      const mundoA = cs.mundo ? soAcimaDaMesa(amostraMundo()) : amostraMundo();
+      let Tv = T0, r = null, a2 = a, b2 = b;
+      for (let volta = 0; volta < 3; volta++) {
+        const ab = (cs.mundo && ajustaMesa(D, d.w, d.h, fAI, Tv, null, sx)) || ajustaAB(amostrasProjetivas(D, d.w, d.h, fAI, Tv, mundoA), { a: a2, b: b2 });
+        if (ab) { a2 = ab.a; b2 = ab.b; }
+        const p = pontosInv(D, d.rgba, d.w, d.h, passo, aresta, fAI, a2, b2, 0.05);
+        r = icp(cs.mundo ? soAcimaDaMesa(amostra(p, 3000)) : amostra(p, 1500), mundoA, Tv, volta ? 10 : 20, true);
+        Tv = r.T;
+      }
+      a = a2; b = b2;
+      const rodou = giro.ok && gR && cs.Q ? angulo(r.T.R, T0.R) : 0, salto = Math.hypot(r.T.t[0] - cs.T.t[0], r.T.t[1] - cs.T.t[1], r.T.t[2] - cs.T.t[2]);
+      const escala = cs.mundo ? 0.5 : diagonal(mundoA) * 0.35;
+      const bom = r.junto >= 0.5 && r.rms < 0.02 && rodou < 15 && salto < escala;
+      regista(bom ? 'icp' : 'falha', { junto: +r.junto.toFixed(3), rms: +r.rms.toFixed(4), rodou: +rodou.toFixed(1), salto: +salto.toFixed(3) });
+      if (!bom) {
+        cs.falhas++;
+        if (cs.falhas >= 2) poeMsg(cs.mundo ? 'Perdi-me. Aponta outra vez para o marcador, ou para uma parte que já scaneaste.' : 'Perdi-me. Volta devagar para uma parte que já scaneaste.', 'mau');
+        return;
+      }
+      T = r.T; modoPose = 'encaixe';
+    } else T = identidade();
+  }
+  if (cs.kT && cs.T) { const dk = cs.quadros - cs.kT; if (dk > 0 && dk < 6) { const v = T.t.map((x, i) => (x - cs.T.t[i]) / dk); cs.vel = cs.vel ? cs.vel.map((x, i) => x * 0.5 + v[i] * 0.5) : v; } else cs.vel = null; }
+  cs.falhas = 0; cs.a = a; cs.b = b; cs.T = T; cs.kT = cs.quadros;
+  if (gR) cs.Q = mulM3(T.R, trM3(gR));
+  const p = pontosInv(D, d.rgba, d.w, d.h, passo, aresta, fAI, a, b, 0.05);
+  // pontos no mundo; à volta do marcador, tira o fundo longe e o que está abaixo da mesa
+  aplicaAosPontos(T, p);
+  if (cs.mundo && $('cSoPerto').checked) filtraPontos(p, (x, y, z) => Math.hypot(x, z) < 0.5 && y > -0.03);
+  mostraAtual(p);
+  const Tl = cs.Tadd, movido = !Tl || Math.hypot(T.t[0] - Tl.t[0], T.t[1] - Tl.t[1], T.t[2] - Tl.t[2]) > (cs.mundo ? 0.07 : 0.15 * (1 / (a * percentil(D, 0.5) + b))) || angulo(T.R, Tl.R) > 12;
+  regista('pose', { modo: modoPose, f: Math.round(f || 0), a: +a.toFixed(4), b: +b.toFixed(4), t: T.t.map(v => +v.toFixed(3)), marcos: det.length });
+  const confia = modoPose !== 'encaixe' || !cs.mundo || cs.quadros - (cs.kMarco || -99) <= 3;   // sem o marcador à vista, o encaixe escorrega: só guarda logo a seguir a vê-lo
+  if (confia && movido && p.k > 200 && vistas.length < MAXCAM && performance.now() - cs.ultVista > 500) {
+    const v = { p, T: identidade(), amostra: amostra(p, 2000), cv: texturaDe({ cv, w: W, h: H }), cam: true };
+    vistas.push(v); criaObjetosVista(v); v.pts.material = matAR;
+    cs.Tadd = T; cs.ultVista = performance.now();
+    if (cs.mundo) { const ang = Math.atan2(T.t[0], T.t[2]); cs.setores.add(Math.floor((ang + Math.PI) / (2 * Math.PI) * 8) % 8); }
+    regista('vista', { n: vistas.length, pontos: p.k });
+    if (vistas.length === 1) enquadraScan();
+    atualizaBotoes();
+    if (vistas.length >= MAXCAM) { poeMsg('Chegaste ao máximo de ' + MAXCAM + ' vistas. Toca em Concluir.', 'bom'); cs.pausa = true; return; }
+  }
+  poeMsg(dicaCamScan(T));
+}
+function filtraPontos(p, manter) {
+  const d = p.dados, novo = [], pix = [], mapa = new Int32Array(p.k).fill(-1);
+  for (let i = 0; i < p.k; i++) if (manter(d[i * 6], d[i * 6 + 1], d[i * 6 + 2])) { mapa[i] = novo.length / 6; for (let j = 0; j < 6; j++) novo.push(d[i * 6 + j]); pix.push(p.pix[i]); }
+  for (let g = 0; g < p.grelha.length; g++) if (p.grelha[g] >= 0) p.grelha[g] = mapa[p.grelha[g]];
+  p.dados = Float32Array.from(novo); p.k = novo.length / 6; p.pix = Int32Array.from(pix);
+}
+function dicaCamScan(T) {
+  if (!cs.mundo) return vistas.length < 2 ? 'Move o telemóvel devagar à volta do objeto. Eu guardo as vistas sozinho.' : 'Boa. Continua devagar, sempre com uma parte já scaneada à vista.';
+  const n = cs.setores.size;
+  if (n >= 8) return 'Volta completa! Podes tocar em Concluir, ou continuar para ganhar detalhe.';
+  if (performance.now() - cs.marcoVisto > 2500) return 'Não vejo o marcador. Deixa-o à vista enquanto andas.';
+  const ang = Math.atan2(T.t[0], T.t[2]), s = Math.floor((ang + Math.PI) / (2 * Math.PI) * 8) % 8;
+  if (!cs.setores.has((s + 1) % 8)) return 'Anda devagar para a tua esquerda, à volta do objeto, com o marcador à vista.';
+  if (!cs.setores.has((s + 7) % 8)) return 'Anda devagar para a tua direita, à volta do objeto, com o marcador à vista.';
+  return 'Continua a andar devagar à volta do objeto.';
+}
+function mostraAtual(p) {             // o que a câmara vê agora, por cima do que já está guardado
+  buf.array.set(p.dados.subarray(0, Math.min(p.dados.length, buf.array.length))); buf.needsUpdate = true;
+  buf.updateRange = { offset: 0, count: p.k * 6 }; geo.setDrawRange(0, p.k);
+  nuvem.visible = true;
+}
+function enquadraScan() {
+  const b = new THREE.Box3(); for (const v of vistas) b.expandByObject(v.pts);
+  const c = b.getCenter(new THREE.Vector3()), t = b.getSize(new THREE.Vector3()).length() || 1;
+  const T = cs.T;
+  ctrl.target.copy(c); cam.position.set(T.t[0] + (T.t[0] - c.x) * 0.4, T.t[1] + t * 0.3, T.t[2] + (T.t[2] - c.z) * 0.4); ctrl.update();
+}
+function desenhaMarcos(det, W, H) {
+  const c = $('marcoCv'); if (!c) return;
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  const x = c.getContext('2d'); x.clearRect(0, 0, W, H);
+  x.lineWidth = Math.max(2, W / 160); x.strokeStyle = '#00e6ff'; x.shadowColor = '#00e6ff'; x.shadowBlur = 8;
+  for (const m of det) { x.beginPath(); m.cantos.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.stroke(); }
+}
+function poeMsg(t, tom) {
+  if (t === cs.msg && (tom || '') === cs.tom) return;
+  cs.msg = t; cs.tom = tom || '';
+  guiaCamScan();
+}
+function guiaCamScan() {
+  if (modo !== 'camscan') return;
+  const n = vistas.length, pct = cs.mundo ? Math.round(cs.setores.size / 8 * 100) + '%' : '';
+  const chips = !n && !cs.mundo && !cs.semMarco ? [{ t: 'Mostrar o marcador noutro telemóvel', f: () => explicaMarco() }, { t: 'Scanear sem marcador', f: () => { cs.semMarco = true; poeMsg('Sem marcador. Move o telemóvel devagar à volta do objeto.'); } }] : [];
+  guia('Scan com a câmara · ' + n + (n === 1 ? ' vista' : ' vistas'), cs.pausa ? 'Em pausa. Toca em Continuar para seguir, ou em Concluir.' : cs.msg, {
+    tom: cs.tom, grande: pct, chips,
+    acoes: [{ t: cs.pausa ? 'Continuar' : 'Pausa', f: () => { cs.pausa = !cs.pausa; regista(cs.pausa ? 'pausa' : 'continua'); if (!cs.pausa && vistas.length) { cs.falhas = 0; cs.msg = ''; poeMsg(cs.mundo ? 'Aponta para o marcador para eu confirmar onde estás.' : 'Aponta para onde estavas quando fizeste pausa.'); } else guiaCamScan(); } },
+      { t: 'Concluir', prim: true, f: fimCamScan }]
+  });
+}
+async function comecaCamScan() {
+  if (!precisaIA()) return;
+  fechaGuia(); fechaMais();
+  if (vistas.length) {
+    guia('Scanear', 'Já tens um scan. Um scan novo começa do zero. Se quiseres guardar o anterior, toca primeiro em Guardar.', {
+      acoes: [{ t: 'Começar um novo', prim: true, f: () => { while (vistas.length) tiraObjetosVista(vistas.pop()); juntas.escala = null; juntas.ar = false; verTodas = false; atualizaBotoes(); comecaCamScan(); } },
+        { t: 'Guardar o anterior', f: () => { fechaGuia(); $('bExportar').click(); } }, { t: 'Cancelar', f: fechaGuia }]
+    });
+    return;
+  }
+  if (modo) terminaModo();
+  paraTudo();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  } catch (e) {
+    stream = null; atualizaBotoes();
+    aviso(e && e.name === 'NotFoundError' ? 'Não encontrei nenhuma câmara neste aparelho.' : e && e.name === 'NotAllowedError' ? 'Não deste autorização para usar a câmara. Autoriza nas definições do Chrome para este site.' : 'A câmara ao vivo não abre aqui. Abre esta página no Chrome.');
+    return;
+  }
+  if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) { try { await DeviceOrientationEvent.requestPermission(); } catch (e) {} }
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.srcObject = stream;
+  poeFonte(v); fonte = v; await v.play().catch(() => {});
+  const mc = document.createElement('canvas'); mc.id = 'marcoCv'; $('fonte').appendChild(mc);
+  juntas.marco = false;
+  Object.assign(cs, { kT: 0, kMarco: 0, vel: null, ativo: true, pausa: false, mundo: '', semMarco: false, lado: ladoMarco(), focais: [], semFocal: 0, a: 0, b: 0, T: identidade(), Tadd: null, Q: null, falhas: 0, quadros: 0, setores: new Set(), msg: '', tom: '', ultVista: 0, marcoVisto: 0 });
+  regista('comeca', { lado: cs.lado, giro: giro.ok, video: [v.videoWidth, v.videoHeight] });
+  modo = 'camscan'; juntas.ar = false; juntas.escala = null; verTodas = true; ativo = true; congelado = false;
+  atualizaBotoes();
+  poeMsg('Pousa o outro telemóvel, com o marcador, ao lado do objeto. Depois aponta para o marcador, a uns 40 cm.');
+  cicloCamScan();
+}
+async function cicloCamScan() {
+  if (cs.corre) return; cs.corre = true;
+  const cv = document.createElement('canvas');
+  while (cs.ativo) {
+    if (cs.pausa || !fonte || fonte.readyState < 2 || !fonte.videoWidth) { await espera(120); continue; }
+    const W = fonte.videoWidth, H = fonte.videoHeight, k = Math.min(1, 640 / Math.max(W, H));
+    cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+    cv.getContext('2d').drawImage(fonte, 0, 0, cv.width, cv.height);
+    const gR = giro.R ? giro.R.slice() : null;
+    const t0 = performance.now();
+    cs.quadros++;
+    try { await passoCamScan(cv, gR); }
+    catch (e) { regista('erro', { m: String(e && e.message || e) }); poeMsg('Erro: ' + String(e && e.message || e), 'mau'); await espera(500); }
+    $('fps').textContent = ((performance.now() - t0) / 1000).toFixed(1) + ' s por vista · ' + motor;
+    await espera(0);
+  }
+  cs.corre = false;
+}
+function fimCamScan() {
+  cs.ativo = false; paraTudo(); ativo = false;
+  for (const v of vistas) if (v.pts) v.pts.material = mat;
+  geo.setDrawRange(0, 0); modo = ''; fechaGuia();
+  regista('fim', { vistas: vistas.length });
+  if (!vistas.length) { verTodas = false; atualizaBotoes(); aviso('Saíste do scan sem vistas guardadas.'); return; }
+  if (cs.mundo) { limpaNuvemAR(); juntas.escala = 1; juntas.marco = true; }
+  ultimo = null;
+  const b = new THREE.Box3(); for (const v of vistas) b.expandByObject(v.pts);
+  const c = b.getCenter(new THREE.Vector3()), t = b.getSize(new THREE.Vector3()), diagn = t.length() || 1;
+  ctrl.target.copy(c); cam.position.set(c.x, c.y + diagn * 0.4, c.z + diagn * 0.9); ctrl.update();
+  grelha.position.set(c.x, b.min.y, c.z);
+  verTodas = true; atualizaBotoes();
+  const pts = vistas.reduce((s, v) => s + v.p.k, 0), m = x => x.toLocaleString('pt', { maximumFractionDigits: 2 });
+  estado('Scan pronto · ' + pts.toLocaleString('pt') + ' pontos');
+  guia('Scan pronto', vistas.length + (vistas.length === 1 ? ' vista' : ' vistas') + ', ' + pts.toLocaleString('pt') + ' pontos' + (cs.mundo ? ', cerca de ' + m(t.x) + ' × ' + m(t.y) + ' × ' + m(t.z) + ' m (medido pelo marcador).' : '. Sem marcador, as medidas não são em metros.') + ' Roda com um dedo, aproxima com dois.', {
+    tom: 'bom',
+    acoes: [{ t: 'Medir', prim: true, f: () => { fechaGuia(); comecaMedir(); } }, { t: 'Ver superfície', f: () => { fechaGuia(); $('bSup').click(); } }, { t: 'Guardar', f: () => { fechaGuia(); $('bExportar').click(); } }]
+  });
+}
+
+// ---------- Mostrar o marcador no ecrã de outro telemóvel (com calibração por cartão ou régua) ----------
+let trancaEcra = null;
+const REFS_ECRA = { cartao: { mm: 53.98, t: 'Encosta o lado curto de um cartão bancário ao ecrã, junto à barra, e ajusta a barra até ter o mesmo comprimento do cartão.' }, regua: { mm: 50, t: 'Encosta uma régua ao ecrã e ajusta a barra até medir exatamente 5 cm.' } };
+let refMarco = 'cartao';
+function abreEcraMarco(recalibra) {
+  fechaMais(); mostraCartao('boas', false); mostraCartao('dicas', false);
+  $('ecraMarco').hidden = false;
+  const pxmm = parseFloat(guarda.le('pxmm') || '');
+  if (!recalibra && pxmm > 2 && pxmm < 30) desenhaEcraMarco(pxmm); else calibraEcra();
+  try { if (document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {}
+  try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { trancaEcra = l; }).catch(() => {}); } catch (e) {}
+}
+function fechaEcraMarco() {
+  $('ecraMarco').hidden = true;
+  if (trancaEcra) { trancaEcra.release().catch(() => {}); trancaEcra = null; }
+  try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) {}
+  if (location.hash === '#marcador') history.replaceState(null, '', location.pathname + location.search);
+}
+function calibraEcra() {
+  $('emCalib').hidden = false; $('emMarco').hidden = true;
+  const r = REFS_ECRA[refMarco], b = $('emBarra'), s = $('emDeslize');
+  $('emTexto').textContent = r.t;
+  $('emRefCartao').classList.toggle('on', refMarco === 'cartao'); $('emRefRegua').classList.toggle('on', refMarco === 'regua');
+  const guardado = parseFloat(guarda.le('pxmm') || '');
+  const px = (guardado > 2 && guardado < 30 ? guardado : 6.3) * r.mm;
+  s.min = Math.round(r.mm * 2); s.max = Math.round(Math.min(innerWidth - 24, r.mm * 14)); s.value = Math.round(Math.min(+s.max, px));
+  b.style.width = s.value + 'px';
+}
+function desenhaEcraMarco(pxmm) {
+  $('emCalib').hidden = true; $('emMarco').hidden = false;
+  const largMM = Math.min(innerWidth, innerHeight * 0.62) / pxmm;
+  let L = [50, 45, 40, 35, 30, 25].find(l => l * 8 / 6 <= largMM * 0.96) || 25;   // lado do quadrado preto, com margem branca de uma célula
+  const lado = L * pxmm, cel = lado / 6, c = $('emCanvas'), dpr = devicePixelRatio || 1, tot = lado + 2 * cel;
+  c.style.width = tot + 'px'; c.style.height = tot + 'px'; c.width = Math.round(tot * dpr); c.height = Math.round(tot * dpr);
+  const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  x.fillStyle = '#fff'; x.fillRect(0, 0, tot, tot); x.fillStyle = '#000';
+  const cod = MARCOS.codigos[4];
+  for (let r = 0; r < 6; r++) for (let k = 0; k < 6; k++) {
+    const preto = r === 0 || r === 5 || k === 0 || k === 5 || ((cod >> (15 - ((r - 1) * 4 + (k - 1)))) & 1);
+    if (preto) x.fillRect(cel + k * cel, cel + r * cel, cel + 0.5, cel + 0.5);
+  }
+  $('emLado').textContent = (L / 10).toLocaleString('pt', { minimumFractionDigits: 1 }) + ' cm';
+  guarda.poe('ladoMostrado', String(L / 10));
+}
+$('emDeslize').addEventListener('input', () => { $('emBarra').style.width = $('emDeslize').value + 'px'; });
+$('emMenos').addEventListener('click', () => { const s = $('emDeslize'); s.value = +s.value - 1; $('emBarra').style.width = s.value + 'px'; });
+$('emMais').addEventListener('click', () => { const s = $('emDeslize'); s.value = +s.value + 1; $('emBarra').style.width = s.value + 'px'; });
+$('emRefCartao').addEventListener('click', () => { refMarco = 'cartao'; calibraEcra(); });
+$('emRefRegua').addEventListener('click', () => { refMarco = 'regua'; calibraEcra(); });
+$('emPronto').addEventListener('click', () => { const pxmm = +$('emDeslize').value / REFS_ECRA[refMarco].mm; guarda.poe('pxmm', String(pxmm)); desenhaEcraMarco(pxmm); });
+$('emRecalibra').addEventListener('click', () => calibraEcra());
+$('emFechar').addEventListener('click', fechaEcraMarco);
+$('emFechar2').addEventListener('click', fechaEcraMarco);
+addEventListener('resize', () => { if (!$('ecraMarco').hidden && $('emCalib').hidden) desenhaEcraMarco(parseFloat(guarda.le('pxmm'))); });
+function explicaMarco() {
+  const atual = ladoMarco() * 100;
+  guia('Marcador', 'No outro telemóvel abre o Scanner 3D e toca em Mais opções, depois em Mostrar o marcador (ou abre ' + ENDERECO_PROPRIO + '#marcador). Pousa-o plano ao lado do objeto, com o brilho no máximo e sem reflexos. Escreve aqui o lado que ele mostrar.', {
+    campo: true, ph: 'Lado do marcador em cm',
+    acoes: [{ t: 'Guardar o lado', prim: true, f: () => {
+      const v = parseFloat(String($('iOutro').value).replace(',', '.'));
+      if (!(v > 0.5 && v < 100)) { aviso('Escreve o lado em centímetros, por exemplo 4,5.'); return; }
+      guarda.poe('ladoMarco', String(v)); $('iLado').value = v; if (!vistas.length) cs.lado = v / 100;
+      if (modo === 'camscan') { cs.msg = ''; poeMsg('Lado guardado: ' + v.toLocaleString('pt') + ' cm. Aponta para o marcador, a uns 40 cm.'); } else { fechaGuia(); aviso('Lado do marcador: ' + v.toLocaleString('pt') + ' cm.'); }
+    } }, { t: 'Voltar', f: () => { if (modo === 'camscan') { cs.msg = ''; guiaCamScan(); poeMsg('Aponta para o marcador, a uns 40 cm.'); } else fechaGuia(); } }]
+  });
+  $('iOutro').value = atual.toLocaleString('pt', { maximumFractionDigits: 1 }).replace(',', '.');
+}
 
 // ---------- Fontes de imagem ----------
 let fonte = null, ativo = false, congelado = false, stream = null, aCorrer = false;
@@ -1302,7 +1989,7 @@ function poeFonte(el) {
   $('previa').style.display = 'block';
 }
 function paraTudo() {
-  ativo = false;
+  ativo = false; cs.ativo = false;
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (fonte && fonte.tagName === 'VIDEO') { fonte.pause(); if (fonte.dataset.url) URL.revokeObjectURL(fonte.dataset.url); }
 }
@@ -1337,9 +2024,22 @@ function precisaIA() {
 }
 function entraSingular() { if (verTodas && modo !== 'juntar') { verTodas = false; } if (modo === 'medir') terminaModo(); }
 $('bCamara').addEventListener('click', () => {
+  if (modo === 'camscan') { fimCamScan(); return; }
   if (stream) { paraTudo(); congelado = false; atualizaBotoes(); estado('Câmara parada'); return; }
-  if (navigator.xr) escolheModoScan(); else explicaSemAR('Este browser não tem WebXR.');
+  abreScan();
 });
+async function abreScan() {
+  if (!precisaIA()) return;
+  let sup = false;
+  if (navigator.xr) { try { sup = await navigator.xr.isSessionSupported('immersive-ar'); } catch (e) { diag.arErro = String(e && e.name); } }
+  diag.ar = navigator.xr ? (sup ? 'sim' : 'nao') : 'sem-webxr'; regista('ar', { r: diag.ar });
+  if (sup) { escolheModoScan(); return; }
+  if (window.self !== window.top) { explicaSemAR('Aqui o AR não está disponível.'); return; }
+  if (guarda.le('semARvisto')) { comecaCamScan(); return; }
+  guia('Scanear', (navigator.xr ? 'O Chrome diz que este telemóvel não tem AR (ARCore).' : 'Este browser não tem AR.') + ' Não faz mal: scaneio com a câmara e a IA. Para ficar certo, e em centímetros, mostra o marcador do Scanner 3D no ecrã de outro telemóvel e pousa-o ao lado do objeto.', {
+    acoes: [{ t: 'Começar', prim: true, f: () => { guarda.poe('semARvisto', '1'); comecaCamScan(); } }, { t: 'Como mostrar o marcador', f: () => explicaMarco() }, { t: 'Cancelar', f: fechaGuia }]
+  });
+}
 async function abreCamaraNormal() {
   if (!precisaIA()) return;
   paraTudo();
@@ -1539,11 +2239,25 @@ async function ficheirosExport() {
     const c1 = new Uint8Array(ultimo.k * 4); for (let i = 0; i < ultimo.k; i++) { c1[i * 4] = C[i * 4]; c1[i * 4 + 1] = C[i * 4 + 1]; c1[i * 4 + 2] = C[i * 4 + 2]; }
     lista.push({ nome: 'superficie.ply', dados: ply(sup1.pos, c1, sup1.idx) });
   }
-  const unid = todas && juntas.ar ? 'metros (posições dos sensores AR do telemóvel)' : (todas ? juntas.escala : ultimo.escala) ? 'metros (escala acertada na página)' : 'sem escala: as medidas são relativas, não são metros';
+  const unid = todas && juntas.ar ? 'metros (posições dos sensores AR do telemóvel)' : todas && juntas.marco && juntas.escala ? 'metros (medido pelo marcador de ' + (cs.lado * 100).toLocaleString('pt') + ' cm)' : todas && juntas.ar ? 'metros (posições dos sensores AR do telemóvel)' : (todas ? juntas.escala : ultimo.escala) ? 'metros (escala acertada na página)' : 'sem escala: as medidas são relativas, não são metros';
   lista.push({ nome: 'LEIA-ME.txt', dados: new TextEncoder().encode('Scanner 3D\r\n\r\nUnidades: ' + unid + '.\r\nVistas juntas: ' + (todas ? vistas.length : 1) + '.\r\n\r\nmodelo.glb: superficie com a foto e nuvem de pontos. No Blender: Ficheiro > Importar > glTF 2.0.\r\nnuvem-pontos.ply: so os pontos, com cor. No Blender: Ficheiro > Importar > Stanford PLY.\r\n' + (todas ? '' : 'superficie.ply: a superficie com cor nos vertices.\r\n') + '\r\nA profundidade vem de uma IA e e aproximada.\r\n') });
   return lista;
 }
 const descargas = window.claude && window.claude.use ? window.claude.use('downloads') : Promise.resolve(null);
+async function gravaFicheiro(nome, dados, msgOk) {
+  const dl = await descargas;
+  if (!dl && window.self !== window.top) { aviso('Não dá para gravar ficheiros nesta vista. Abre a página no claude.ai num browser.'); return false; }
+  if (!dl) { const a = document.createElement('a'), u = URL.createObjectURL(dados); a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); aviso(msgOk); return true; }
+  try { await dl.save({ filename: nome, data: dados }); aviso(msgOk); return true; }
+  catch (e) { const c = e && e.code; aviso(c === 'declined' ? 'Gravação cancelada.' : c === 'host_unavailable' ? 'Esta app não grava ficheiros. Abre a página num browser.' : 'Não consegui gravar o ficheiro aqui.'); return false; }
+}
+$('bDiag').addEventListener('click', async () => {
+  fechaMais();
+  const info = Object.assign({}, diag, { ia: motor, modelo: modeloNome, giroscopio: giro.ok, vistas: vistas.length, scan: { mundo: cs.mundo, lado: cs.lado, focal: cs.focais.length ? focalAtual(640) : null, focais: cs.focais.length, a: cs.a, b: cs.b } });
+  const agora = new Date(), p2 = v => String(v).padStart(2, '0');
+  const nome = 'scanner-3d-diagnostico-' + p2(agora.getHours()) + p2(agora.getMinutes()) + '.zip';
+  await gravaFicheiro(nome, zip([{ nome: 'diagnostico.txt', dados: new TextEncoder().encode(JSON.stringify(info, null, 1)) }]), 'Diagnóstico guardado (' + nome + '). Envia-mo na conversa.');
+});
 $('bExportar').addEventListener('click', async () => {
   if (!(verTodas && vistas.length) && !(ultimo && ultimo.k)) return;
   const dl = await descargas;
@@ -1590,6 +2304,18 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { fechaMais(); if (!$
 addEventListener('resize', () => atualizaBotoes());
 
 // ---------- Arranque ----------
+$('versao').textContent = 'Versão ' + VERSAO + ' · ' + VERSAO_DATA;
+if (location.hash === '#marcador') abreEcraMarco();
+async function verificaVersao() {
+  try {
+    const r = await fetch('versao.txt?' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const v = (await r.text()).trim();
+    if (v && v !== VERSAO && !modo && !stream && !xrSessao) guia('Versão nova', 'Há uma versão nova do Scanner 3D (' + v + '). Tens a ' + VERSAO + '.', { acoes: [{ t: 'Atualizar', prim: true, f: () => location.reload() }, { t: 'Depois', f: fechaGuia }] });
+  } catch (e) {}
+}
+setTimeout(verificaVersao, 4000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) verificaVersao(); });
 (async () => {
   try { await carregaBlood(); }
   catch (e) { estado('Erro ao carregar o módulo Blood'); aviso(String(e.message || e)); return; }
