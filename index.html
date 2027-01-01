@@ -165,6 +165,7 @@ button:focus-visible,nav label:focus-within,input:focus-visible,select:focus-vis
     <div class="acoes" style="margin-top:0">
       <button id="bExemplo">Ver o exemplo</button>
       <button id="bTodas" hidden>Ver só a vista atual</button>
+      <button id="bFundir" hidden>Juntar numa só superfície</button>
       <button id="bLimpar" hidden>Apagar vistas juntas</button>
       <button id="bMostraMarco">Mostrar o marcador</button>
       <button id="bCamaraNormal">Câmara ao vivo, sem guardar</button>
@@ -617,7 +618,10 @@ function atualizaVisibilidade() {
   nuvem.visible = modo === 'camscan' || (!verTodas && !verSup);
   if (malha) malha.visible = !verTodas;
   grupo.visible = verTodas;
-  for (const v of vistas) { v.pts.visible = !verSup; v.sup.visible = verSup; }
+  const fv = !!fusao && fusao.n === vistas.length && vistas.length > 1;
+  for (const v of vistas) { v.pts.visible = !verSup; v.sup.visible = verSup && !fv; }
+  if (fusao) fusao.obj.visible = verSup && fv;
+  $('bFundir').hidden = vistas.length < 2;
 }
 function atualizaBotoes() {
   const n = vistas.length, algo = temAlgo();
@@ -961,7 +965,9 @@ function concluiJuntar(calado) {
   atualizaBotoes();
 }
 $('bJuntar').addEventListener('click', () => { if (modo === 'juntar') concluiJuntar(); else comecaJuntar(); });
+$('bFundir').addEventListener('click', async () => { fechaMais(); verTodas = true; const tri = await fundeEMostra(); estado(tri ? 'Superfície junta · ' + Math.round(tri).toLocaleString('pt') + ' triângulos' : 'Não consegui juntar as vistas'); aviso(tri ? 'Juntei as ' + vistas.length + ' vistas numa só superfície. Toca em Pontos para ver as vistas separadas.' : 'As vistas não chegam para uma superfície.'); });
 $('bLimpar').addEventListener('click', () => {
+  tiraFusao();
   while (vistas.length) tiraObjetosVista(vistas.pop());
   verTodas = false; juntas.escala = null; juntas.ar = false; limpaMarcas();
   if (modo === 'juntar') etapaJuntar('Vistas apagadas. Podes começar de novo.'); else aviso('Vistas apagadas.');
@@ -1090,7 +1096,7 @@ function limpaNuvemAR() {            // tira pontos soltos: uma célula de 2 cm 
   }
   return tirados;
 }
-function fimAR() {
+async function fimAR() {
   const tinha = !!xrSessao;
   xrSessao = null; xrBinding = null; xrOcupado = false; scan.estado = '';
   if (xrHit) { try { xrHit.cancel(); } catch (e) {} xrHit = null; }
@@ -1107,11 +1113,12 @@ function fimAR() {
     ctrl.target.copy(c); cam.position.set(c.x, c.y + diag * 0.3, c.z + diag * 0.9); ctrl.update();
     grelha.position.set(c.x, b.min.y, c.z);
     verTodas = true; atualizaBotoes();
+    const tri = await fundeEMostra();
     const pts = vistas.reduce((s, v) => s + v.p.k, 0), m = x => x.toLocaleString('pt', { maximumFractionDigits: 1 });
     estado('Scan pronto · ' + pts.toLocaleString('pt') + ' pontos');
-    guia('Scan pronto', vistas.length + (vistas.length === 1 ? ' vista' : ' vistas') + ', ' + pts.toLocaleString('pt') + ' pontos, cerca de ' + m(t.x) + ' × ' + m(t.y) + ' × ' + m(t.z) + ' m. Roda com um dedo, aproxima com dois.', {
+    guia('Scan pronto', vistas.length + (vistas.length === 1 ? ' vista' : ' vistas') + (tri ? ' juntas numa só superfície' : ', ' + pts.toLocaleString('pt') + ' pontos') + ', cerca de ' + m(t.x) + ' × ' + m(t.y) + ' × ' + m(t.z) + ' m. Roda com um dedo, aproxima com dois.', {
       tom: 'bom',
-      acoes: [{ t: 'Medir', prim: true, f: () => { fechaGuia(); comecaMedir(); } }, { t: 'Ver superfície', f: () => { fechaGuia(); $('bSup').click(); } }, { t: 'Guardar', f: () => { fechaGuia(); $('bExportar').click(); } }]
+      acoes: [{ t: 'Medir', prim: true, f: () => { fechaGuia(); comecaMedir(); } }, { t: 'Ver pontos', f: () => { fechaGuia(); $('bPontos').click(); } }, { t: 'Guardar', f: () => { fechaGuia(); $('bExportar').click(); } }]
     });
   } else { juntas.ar = false; juntas.escala = null; verTodas = false; atualizaBotoes(); aviso('Saíste do scan sem vistas guardadas.'); }
 }
@@ -1174,7 +1181,7 @@ function entraCaptura(p, cv, Mraw) {
   return true;
 }
 function juntaCapturaAR(p, cv, M) {
-  const v = { p, T: identidade(), amostra: amostra(p, 2000), cv, ar: true };
+  const v = { p, T: identidade(), amostra: amostra(p, 2000), cv, ar: true, cam: [M[12], M[13], M[14]] };
   vistas.push(v); criaObjetosVista(v); v.pts.material = matAR;
   let sx = 0, sy = 0, sz = 0;
   for (let i = 0; i < p.k; i++) { sx += p.dados[i * 6]; sy += p.dados[i * 6 + 1]; sz += p.dados[i * 6 + 2]; }
@@ -1593,7 +1600,7 @@ function matrizCamara(R, t) {
 }
 
 // ---------- Scan com a câmara normal: marcador, giroscópio e captura automática ----------
-const VERSAO = '11';
+const VERSAO = '12';
 const VERSAO_DATA = '1 jan 2027';
 const MAXCAM = 40;
 const diag = { versao: VERSAO, inicio: new Date().toISOString(), ua: navigator.userAgent, ecra: [screen.width, screen.height, devicePixelRatio], ar: null, arErro: null, eventos: [] };
@@ -1824,7 +1831,7 @@ async function passoCamScan(cv, gR) {
   regista('pose', { modo: modoPose, f: Math.round(f || 0), a: +a.toFixed(4), b: +b.toFixed(4), t: T.t.map(v => +v.toFixed(3)), marcos: det.length });
   const confia = modoPose !== 'encaixe' || !cs.mundo || cs.quadros - (cs.kMarco || -99) <= 3;   // sem o marcador à vista, o encaixe escorrega: só guarda logo a seguir a vê-lo
   if (confia && movido && p.k > 200 && vistas.length < MAXCAM && performance.now() - cs.ultVista > 500) {
-    const v = { p, T: identidade(), amostra: amostra(p, 2000), cv: texturaDe({ cv, w: W, h: H }), cam: true };
+    const v = { p, T: identidade(), amostra: amostra(p, 2000), cv: texturaDe({ cv, w: W, h: H }), cam: T.t.slice() };
     vistas.push(v); criaObjetosVista(v); v.pts.material = matAR;
     cs.Tadd = T; cs.ultVista = performance.now();
     if (cs.mundo) { const ang = Math.atan2(T.t[0], T.t[2]); cs.setores.add(Math.floor((ang + Math.PI) / (2 * Math.PI) * 8) % 8); }
@@ -1934,7 +1941,7 @@ async function cicloCamScan() {
   }
   cs.corre = false;
 }
-function fimCamScan() {
+async function fimCamScan() {
   cs.ativo = false; paraTudo(); ativo = false;
   for (const v of vistas) if (v.pts) v.pts.material = mat;
   geo.setDrawRange(0, 0); modo = ''; fechaGuia();
@@ -1947,11 +1954,12 @@ function fimCamScan() {
   ctrl.target.copy(c); cam.position.set(c.x, c.y + diagn * 0.4, c.z + diagn * 0.9); ctrl.update();
   grelha.position.set(c.x, b.min.y, c.z);
   verTodas = true; atualizaBotoes();
+  const tri = await fundeEMostra();
   const pts = vistas.reduce((s, v) => s + v.p.k, 0), m = x => x.toLocaleString('pt', { maximumFractionDigits: 2 });
   estado('Scan pronto · ' + pts.toLocaleString('pt') + ' pontos');
-  guia('Scan pronto', vistas.length + (vistas.length === 1 ? ' vista' : ' vistas') + ', ' + pts.toLocaleString('pt') + ' pontos' + (cs.mundo ? ', cerca de ' + m(t.x) + ' × ' + m(t.y) + ' × ' + m(t.z) + ' m (medido pelo marcador).' : '. Sem marcador, as medidas não são em metros.') + ' Roda com um dedo, aproxima com dois.', {
+  guia('Scan pronto', vistas.length + (vistas.length === 1 ? ' vista' : ' vistas') + (tri ? ' juntas numa só superfície' : ', ' + pts.toLocaleString('pt') + ' pontos') + (cs.mundo ? ', cerca de ' + m(t.x) + ' × ' + m(t.y) + ' × ' + m(t.z) + ' m (medido pelo marcador).' : '. Sem marcador, as medidas não são em metros.') + ' Roda com um dedo, aproxima com dois.', {
     tom: 'bom',
-    acoes: [{ t: 'Medir', prim: true, f: () => { fechaGuia(); comecaMedir(); } }, { t: 'Ver superfície', f: () => { fechaGuia(); $('bSup').click(); } }, { t: 'Guardar', f: () => { fechaGuia(); $('bExportar').click(); } }]
+    acoes: [{ t: 'Medir', prim: true, f: () => { fechaGuia(); comecaMedir(); } }, { t: 'Ver pontos', f: () => { fechaGuia(); $('bPontos').click(); } }, { t: 'Guardar', f: () => { fechaGuia(); $('bExportar').click(); } }]
   });
 }
 
@@ -2021,6 +2029,110 @@ function explicaMarco() {
     } }, { t: 'Voltar', f: () => { if (modo === 'camscan') { cs.msg = ''; guiaCamScan(); poeMsg('Aponta para o marcador, a uns 40 cm.'); } else fechaGuia(); } }]
   });
   $('iOutro').value = atual.toLocaleString('pt', { maximumFractionDigits: 1 }).replace(',', '.');
+}
+
+// ---------- Fase 3: fusão das vistas numa só superfície (TSDF + surface nets) ----------
+// Cada vista diz, para cada ponto, que há uma superfície ali e que entre a câmara e o ponto está vazio.
+// Juntam-se todas numa grelha de cubinhos (distância com sinal à superfície, média pesada) e tira-se uma só superfície do meio.
+var fusao = null;
+function camaraDaVista(v) { return v.cam || aplica(v.T, 0, 0, 0); }
+function pontosMundoDaVista(v) {
+  if (v.cam) return v.p.dados;                  // vistas com posição real: já estão no mundo
+  const d = v.p.dados, o = new Float32Array(d.length);
+  for (let i = 0; i < v.p.k; i++) { const q = aplica(v.T, d[i * 6], d[i * 6 + 1], d[i * 6 + 2]); o[i * 6] = q[0]; o[i * 6 + 1] = q[1]; o[i * 6 + 2] = q[2]; o[i * 6 + 3] = d[i * 6 + 3]; o[i * 6 + 4] = d[i * 6 + 4]; o[i * 6 + 5] = d[i * 6 + 5]; }
+  return o;
+}
+function fundeVistas(lista, maxVox) {
+  maxVox = maxVox || 1.2e6;
+  const fontes = lista.map(v => ({ d: pontosMundoDaVista(v), k: v.p.k, c: camaraDaVista(v) }));
+  // limites (sem os 1% mais afastados de cada lado)
+  const xs = [], ys = [], zs = [];
+  for (const f of fontes) for (let i = 0; i < f.k; i += 7) { xs.push(f.d[i * 6]); ys.push(f.d[i * 6 + 1]); zs.push(f.d[i * 6 + 2]); }
+  if (xs.length < 50) return null;
+  const lim = a => { const s = Float32Array.from(a).sort(); return [s[Math.floor(s.length * 0.01)], s[Math.floor(s.length * 0.99)]]; };
+  const [x0, x1] = lim(xs), [y0, y1] = lim(ys), [z0, z1] = lim(zs);
+  const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, diag = Math.hypot(dx, dy, dz) || 1;
+  let vox = Math.max(diag / 400, Math.cbrt(Math.max(dx * dy * dz, 1e-9) / maxVox));
+  if (juntas.ar || juntas.marco) vox = Math.max(vox, 0.003);
+  const tau = vox * 3, pad = tau + vox;
+  const o = [x0 - pad, y0 - pad, z0 - pad], nx = Math.ceil((dx + 2 * pad) / vox) + 1, ny = Math.ceil((dy + 2 * pad) / vox) + 1, nz = Math.ceil((dz + 2 * pad) / vox) + 1;
+  const N = nx * ny * nz; if (N > maxVox * 1.6) return null;
+  const D = new Float32Array(N), W = new Uint8Array(N), C = new Uint8Array(N * 3), WC = new Uint8Array(N);
+  const passo = vox, salto = Math.max(1, Math.round(fontes.reduce((q, f) => q + f.k, 0) / 250000));   // no tablet: até ~250 mil pontos
+  for (const f of fontes) {
+    const [cx, cy, cz] = f.c, d = f.d;
+    for (let i = 0; i < f.k; i += salto) {
+      const px = d[i * 6], py = d[i * 6 + 1], pz = d[i * 6 + 2];
+      let rx = px - cx, ry = py - cy, rz = pz - cz; const L = Math.hypot(rx, ry, rz); if (L < 1e-6) continue;
+      rx /= L; ry /= L; rz /= L;
+      const r = Math.round(d[i * 6 + 3] * 255), g = Math.round(d[i * 6 + 4] * 255), b = Math.round(d[i * 6 + 5] * 255);
+      for (let s = -tau; s <= tau; s += passo) {
+        const qx = px + rx * s, qy = py + ry * s, qz = pz + rz * s;
+        const ix = Math.round((qx - o[0]) / vox), iy = Math.round((qy - o[1]) / vox), iz = Math.round((qz - o[2]) / vox);
+        if (ix < 0 || iy < 0 || iz < 0 || ix >= nx || iy >= ny || iz >= nz) continue;
+        const j = (iz * ny + iy) * nx + ix, t = Math.max(-1, Math.min(1, -s / tau)), w = W[j];
+        if (w < 250) { D[j] = (D[j] * w + t) / (w + 1); W[j] = w + 1; }
+        if (Math.abs(s) <= vox && WC[j] < 250) { const wc = WC[j]; C[j * 3] = (C[j * 3] * wc + r) / (wc + 1); C[j * 3 + 1] = (C[j * 3 + 1] * wc + g) / (wc + 1); C[j * 3 + 2] = (C[j * 3 + 2] * wc + b) / (wc + 1); WC[j] = wc + 1; }
+      }
+    }
+  }
+  return extraiSuperficie({ D, W, C, WC, nx, ny, nz, o, vox, minW: lista.length >= 6 ? 2 : 1 });
+}
+function extraiSuperficie(g) {       // surface nets: um vértice por cubinho que a superfície atravessa, quadrados entre eles
+  const { D, W, C, WC, nx, ny, nz, o, vox, minW } = g, id = (x, y, z) => (z * ny + y) * nx + x;
+  const vert = new Int32Array((nx - 1) * (ny - 1) * (nz - 1)).fill(-1), pos = [], cor = [];
+  const cid = (x, y, z) => (z * (ny - 1) + y) * (nx - 1) + x;
+  const cantos = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
+  const arestas = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+  const v = new Float32Array(8), j8 = new Int32Array(8);
+  for (let z = 0; z < nz - 1; z++) for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
+    let neg = 0, ok = true;
+    for (let k = 0; k < 8; k++) { const c = cantos[k], j = id(x + c[0], y + c[1], z + c[2]); if (W[j] < minW) { ok = false; break; } j8[k] = j; v[k] = D[j]; if (v[k] < 0) neg++; }
+    if (!ok || neg === 0 || neg === 8) continue;
+    let sx = 0, sy = 0, sz = 0, n = 0;
+    for (const [a, b] of arestas) {
+      if ((v[a] < 0) === (v[b] < 0)) continue;
+      const t = v[a] / (v[a] - v[b]), ca = cantos[a], cb = cantos[b];
+      sx += ca[0] + (cb[0] - ca[0]) * t; sy += ca[1] + (cb[1] - ca[1]) * t; sz += ca[2] + (cb[2] - ca[2]) * t; n++;
+    }
+    vert[cid(x, y, z)] = pos.length / 3;
+    pos.push(o[0] + (x + sx / n) * vox, o[1] + (y + sy / n) * vox, o[2] + (z + sz / n) * vox);
+    let r = 0, gg = 0, b = 0, wc = 0;
+    for (let k = 0; k < 8; k++) { const j = j8[k], w = WC[j]; if (w) { r += C[j * 3] * w; gg += C[j * 3 + 1] * w; b += C[j * 3 + 2] * w; wc += w; } }
+    if (wc) cor.push(r / wc, gg / wc, b / wc, 255); else cor.push(150, 150, 150, 255);
+  }
+  const idx = [];
+  const quad = (a, b, c, d, vira) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; if (vira) idx.push(a, c, b, a, d, c); else idx.push(a, b, c, a, c, d); };
+  for (let z = 1; z < nz - 1; z++) for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) {
+    const j = id(x, y, z); if (W[j] < minW) continue;
+    const s0 = D[j] < 0;
+    if (x < nx - 1) { const j2 = id(x + 1, y, z); if (W[j2] >= minW && (D[j2] < 0) !== s0) quad(vert[cid(x, y - 1, z - 1)], vert[cid(x, y, z - 1)], vert[cid(x, y, z)], vert[cid(x, y - 1, z)], s0); }
+    if (y < ny - 1) { const j2 = id(x, y + 1, z); if (W[j2] >= minW && (D[j2] < 0) !== s0) quad(vert[cid(x - 1, y, z - 1)], vert[cid(x - 1, y, z)], vert[cid(x, y, z)], vert[cid(x, y, z - 1)], s0); }
+    if (z < nz - 1) { const j2 = id(x, y, z + 1); if (W[j2] >= minW && (D[j2] < 0) !== s0) quad(vert[cid(x - 1, y - 1, z)], vert[cid(x, y - 1, z)], vert[cid(x, y, z)], vert[cid(x - 1, y, z)], s0); }
+  }
+  return { pos: Float32Array.from(pos), cor: Uint8Array.from(cor), idx: Uint32Array.from(idx), vox };
+}
+function tiraFusao() { if (fusao) { grupo.remove(fusao.obj); fusao.obj.geometry.dispose(); fusao.obj.material.dispose(); fusao = null; } }
+function criaFusao(m) {
+  tiraFusao();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(m.cor, 4, true));
+  g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+  const obj = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  obj.frustumCulled = false; grupo.add(obj);
+  fusao = { m, obj, n: vistas.length };
+}
+async function fundeEMostra() {          // chamada no fim do scan; devolve o nº de triângulos ou 0
+  if (vistas.length < 2) { tiraFusao(); return 0; }
+  estado('A juntar as vistas numa só superfície, pode levar uns segundos…'); await espera(60);
+  const t0 = performance.now();
+  let m = null;
+  try { m = fundeVistas(vistas); } catch (e) { regista('fusaoErro', { m: String(e && e.message || e) }); }
+  regista('fusao', { ms: Math.round(performance.now() - t0), tri: m ? m.idx.length / 3 : 0, vox: m ? +(m.vox * 1000).toFixed(1) : 0 });
+  if (!m || m.idx.length < 30) { tiraFusao(); return 0; }
+  criaFusao(m); verSup = true; atualizaBotoes();
+  return m.idx.length / 3;
 }
 
 // ---------- Fontes de imagem ----------
@@ -2196,7 +2308,7 @@ function ply(pos, col, faces) {
   for (let i = 0; i < nf; i++) { u8[o] = 3; dv.setInt32(o + 1, faces[i * 3], true); dv.setInt32(o + 5, faces[i * 3 + 1], true); dv.setInt32(o + 9, faces[i * 3 + 2], true); o += 13; }
   return u8;
 }
-function glb(sups, nuvemPos, nuvemCor) {
+function glb(sups, nuvemPos, nuvemCor, fundida) {
   const bins = [], bvs = [], acc = [], meshes = [], nodes = [], mats = [], texs = [], imgs = [];
   let off = 0;
   const vista = (arr, alvo) => {
@@ -2218,6 +2330,14 @@ function glb(sups, nuvemPos, nuvemCor) {
     meshes.push({ name: 'Superficie ' + (i + 1), primitives: [{ attributes: { POSITION: pa, TEXCOORD_0: ua }, indices: ia, material: mats.length - 1 }] });
     nodes.push({ name: 'Superficie ' + (i + 1), mesh: meshes.length - 1 });
   });
+  if (fundida && fundida.idx.length) {
+    const pa = acs(vista(fundida.pos, 34962), 'VEC3', 5126, fundida.pos.length / 3, limites(fundida.pos));
+    const ca = acs(vista(fundida.cor, 34962), 'VEC4', 5121, fundida.pos.length / 3, { normalized: true });
+    const ia = acs(vista(fundida.idx, 34963), 'SCALAR', 5125, fundida.idx.length);
+    mats.push({ name: 'Cor do scan', pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 1 }, doubleSided: true, extensions: { KHR_materials_unlit: {} } });
+    meshes.push({ name: 'Superficie fundida', primitives: [{ attributes: { POSITION: pa, COLOR_0: ca }, indices: ia, material: mats.length - 1 }] });
+    nodes.push({ name: 'Superficie fundida', mesh: meshes.length - 1 });
+  }
   if (nuvemPos && nuvemPos.length) {
     const pa = acs(vista(nuvemPos, 34962), 'VEC3', 5126, nuvemPos.length / 3, limites(nuvemPos));
     const ca = acs(vista(nuvemCor, 34962), 'VEC4', 5121, nuvemPos.length / 3, { normalized: true });
@@ -2226,7 +2346,8 @@ function glb(sups, nuvemPos, nuvemCor) {
   }
   const padF = (4 - off % 4) % 4; if (padF) { bins.push(new Uint8Array(padF)); off += padF; }
   const json = { asset: { version: '2.0', generator: 'Scanner 3D' }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes, accessors: acc, bufferViews: bvs, buffers: [{ byteLength: off }] };
-  if (mats.length) Object.assign(json, { materials: mats, textures: texs, images: imgs, samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }], extensionsUsed: ['KHR_materials_unlit'] });
+  if (mats.length) Object.assign(json, { materials: mats, extensionsUsed: ['KHR_materials_unlit'] });
+  if (texs.length) Object.assign(json, { textures: texs, images: imgs, samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }] });
   let js = new TextEncoder().encode(JSON.stringify(json));
   const pj = (4 - js.length % 4) % 4; if (pj) { const t = new Uint8Array(js.length + pj); t.set(js); t.fill(32, js.length); js = t; }
   const total = 12 + 8 + js.length + 8 + off, out = new Uint8Array(total), dv = new DataView(out.buffer);
@@ -2261,13 +2382,14 @@ async function jpeg(cv) {
 async function ficheirosExport() {
   const todas = verTodas && vistas.length;
   const fontes = todas ? vistas.map(v => ({ p: v.p, T: v.T, cv: v.cv })) : [{ p: ultimo, T: identidade(), cv: texCv }];
+  const fundida = todas && fusao && fusao.n === vistas.length ? fusao.m : null;
   const e = (todas ? juntas.escala : ultimo.escala) || 1;
   const sups = [], pos = [], cor = [];
   let sup1 = null;
   for (const f of fontes) {
     const T = compoe({ s: e, R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] }, f.T), m = malhaDados(f.p);
     for (let i = 0; i < m.pos.length; i += 3) m.pos.set(aplica(T, m.pos[i], m.pos[i + 1], m.pos[i + 2]), i);
-    sups.push(Object.assign(m, { jpg: await jpeg(f.cv) }));
+    if (!fundida) sups.push(Object.assign(m, { jpg: await jpeg(f.cv) }));
     if (!sup1) sup1 = m;
     for (let i = 0; i < f.p.k; i++) {
       const s = i * 6; pos.push(...aplica(T, f.p.dados[s], f.p.dados[s + 1], f.p.dados[s + 2]));
@@ -2275,13 +2397,16 @@ async function ficheirosExport() {
     }
   }
   const P = Float32Array.from(pos), C = Uint8Array.from(cor);
-  const lista = [{ nome: 'modelo.glb', dados: glb(sups, P, C) }, { nome: 'nuvem-pontos.ply', dados: ply(P, C, null) }];
+  let fu = null;
+  if (fundida) { const fp = new Float32Array(fundida.pos.length); for (let i = 0; i < fp.length; i++) fp[i] = fundida.pos[i] * e; fu = { pos: fp, cor: fundida.cor, idx: fundida.idx }; }
+  const lista = [{ nome: 'modelo.glb', dados: glb(sups, P, C, fu) }, { nome: 'nuvem-pontos.ply', dados: ply(P, C, null) }];
+  if (fu) lista.push({ nome: 'superficie-fundida.ply', dados: ply(fu.pos, fu.cor, fu.idx) });
   if (!todas) {
     const c1 = new Uint8Array(ultimo.k * 4); for (let i = 0; i < ultimo.k; i++) { c1[i * 4] = C[i * 4]; c1[i * 4 + 1] = C[i * 4 + 1]; c1[i * 4 + 2] = C[i * 4 + 2]; }
     lista.push({ nome: 'superficie.ply', dados: ply(sup1.pos, c1, sup1.idx) });
   }
   const unid = todas && juntas.ar ? 'metros (posições dos sensores AR do telemóvel)' : todas && juntas.marco && juntas.escala ? 'metros (medido pelo marcador de ' + (cs.lado * 100).toLocaleString('pt') + ' cm)' : todas && juntas.ar ? 'metros (posições dos sensores AR do telemóvel)' : (todas ? juntas.escala : ultimo.escala) ? 'metros (escala acertada na página)' : 'sem escala: as medidas são relativas, não são metros';
-  lista.push({ nome: 'LEIA-ME.txt', dados: new TextEncoder().encode('Scanner 3D\r\n\r\nUnidades: ' + unid + '.\r\nVistas juntas: ' + (todas ? vistas.length : 1) + '.\r\n\r\nmodelo.glb: superficie com a foto e nuvem de pontos. No Blender: Ficheiro > Importar > glTF 2.0.\r\nnuvem-pontos.ply: so os pontos, com cor. No Blender: Ficheiro > Importar > Stanford PLY.\r\n' + (todas ? '' : 'superficie.ply: a superficie com cor nos vertices.\r\n') + '\r\nA profundidade vem de uma IA e e aproximada.\r\n') });
+  lista.push({ nome: 'LEIA-ME.txt', dados: new TextEncoder().encode('Scanner 3D\r\n\r\nUnidades: ' + unid + '.\r\nVistas juntas: ' + (todas ? vistas.length : 1) + '.\r\n\r\nmodelo.glb: ' + (fundida ? 'superficie unica (as vistas fundidas) com cor' : 'superficie com a foto') + ' e nuvem de pontos. No Blender: Ficheiro > Importar > glTF 2.0.\r\nnuvem-pontos.ply: so os pontos, com cor. No Blender: Ficheiro > Importar > Stanford PLY.\r\n' + (fundida ? 'superficie-fundida.ply: a superficie unica, com cor nos vertices.\r\n' : todas ? '' : 'superficie.ply: a superficie com cor nos vertices.\r\n') + '\r\nA profundidade vem de uma IA e e aproximada.\r\n') });
   return lista;
 }
 const descargas = window.claude && window.claude.use ? window.claude.use('downloads') : Promise.resolve(null);
